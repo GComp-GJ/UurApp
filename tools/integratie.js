@@ -71,6 +71,33 @@ const EIGENAAR = principal(['eigenaar']);
     assert.equal(r.status, 400);
     stap('klant toevoegen met standaardtype; onbestaand type geweigerd');
 
+    const imp = [
+      { billitPartyId: '59864901', naam: 'Orange Immo', btwNummer: 'BE0880817012', adres: 'Rijksweg 427, 3630 Maasmechelen' },
+      { billitPartyId: '59864895', naam: 'Patro Eisden Maasmechelen', btwNummer: 'BE0873882502', adres: 'Maaslaan 2, 3630 Maasmechelen' },
+    ];
+    r = await roep('POST', 'klanten/import', { body: { klanten: imp } });
+    assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+    assert.deepEqual([r.jsonBody.nieuw.length, r.jsonBody.bijgewerkt.length, r.jsonBody.ongewijzigd.length], [1, 1, 0]);
+    let klantenNu = (await roep('GET', 'stamdata')).jsonBody.klanten;
+    const oi = klantenNu.find((k) => k.naam === 'Orange Immo');
+    assert.equal(oi.id, 'orange-immo'); assert.equal(oi.btwNummer, 'BE0880817012');
+    assert.equal(oi.standaardWerktypeId, 'onsite-1'); assert.equal(oi.billitPartyId, '59864901');
+    stap('import: bestaande klant aangevuld (standaardtype blijft), nieuwe klant aangemaakt');
+
+    r = await roep('POST', 'klanten/import', { body: { klanten: imp } });
+    assert.deepEqual([r.jsonBody.nieuw.length, r.jsonBody.bijgewerkt.length, r.jsonBody.ongewijzigd.length], [0, 0, 2]);
+    assert.equal((await roep('GET', 'stamdata')).jsonBody.klanten.length, klantenNu.length);
+    stap('import opnieuw: geen dubbels, niets gewijzigd');
+
+    r = await roep('POST', 'klanten', { body: { id: 'orange-immo', naam: 'Orange Immo', btwNummer: 'BE0880817012', adres: 'x', standaardWerktypeId: 'onsite-1' } });
+    klantenNu = (await roep('GET', 'stamdata')).jsonBody.klanten;
+    assert.equal(klantenNu.find((k) => k.id === 'orange-immo').billitPartyId, '59864901');
+    stap('klant wijzigen in Beheer bewaart het Billit-ID');
+
+    r = await roep('POST', 'klanten/import', { body: { klanten: [{ naam: '' }] } });
+    assert.equal(r.status, 400);
+    stap('import met fout gegeven wordt geweigerd');
+
     r = await roep('DELETE', `registraties/2026-12/${eerste.id}`);
     assert.equal(r.status, 204);
     r = await roep('GET', 'registraties', { query: { maand: '2026-12' } });

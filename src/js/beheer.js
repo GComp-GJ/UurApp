@@ -97,5 +97,24 @@
     });
   }
 
+  const fImport = document.getElementById('fImport');
+  fImport.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const knop = fImport.querySelector('button');
+    knop.disabled = true;
+    try {
+      const bestand = fImport.elements.bestand.files[0];
+      if (!bestand) throw new Error('Kies eerst een bestand.');
+      let inhoud;
+      try { inhoud = JSON.parse(await bestand.text()); } catch { throw new Error('Dit bestand is geen geldige JSON.'); }
+      const r = await Api.post('klanten/import', inhoud);
+      fImport.reset();
+      await laad();
+      const deel = (titel, namen) => namen.length ? titel + ' (' + namen.length + '): ' + namen.join(', ') : titel + ': 0';
+      Api.toonOk(melding, ['Import klaar.', deel('Nieuw', r.nieuw), deel('Bijgewerkt', r.bijgewerkt), 'Ongewijzigd: ' + r.ongewijzigd.length].join(' · '));
+    } catch (e) { Api.toonFout(melding, e); }
+    finally { knop.disabled = false; melding.scrollIntoView({ behavior: 'smooth' }); }
+  });
+
   laad().catch((e) => Api.toonFout(melding, e));
 })();

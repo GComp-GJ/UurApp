@@ -49,14 +49,61 @@ async function bewaarKlant(b) {
     throw new Fout(400, 'Standaardtype bestaat niet.');
   }
   const id = b.id ? tekst(b.id, 'id', 60) : crypto.randomUUID();
+  const bestaand = b.id ? await haal('klanten', 'klant', id) : null;
   const e = {
     partitionKey: 'klant', rowKey: id, naam,
     btwNummer: tekst(b.btwNummer, 'Btw-nummer', 30),
     adres: tekst(b.adres, 'Adres', 300),
     standaardWerktypeId, actief: b.actief !== false,
+    billitPartyId: (bestaand && bestaand.billitPartyId) || '',
   };
   await tabel('klanten').upsertEntity(e, 'Replace');
   return { status: 200, jsonBody: strip(e) };
+}
+
+// Import uit Billit: zoekt bestaande klant op Billit-ID, dan btw-nummer, dan naam.
+// Billit levert naam, btw-nummer en adres; standaardtype en actief blijven zoals in de app.
+const normBtw = (v) => String(v || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+const normNaam = (v) => String(v || '').trim().toLowerCase();
+
+async function importeerKlanten(b) {
+  const lijstIn = b && b.klanten;
+  if (!Array.isArray(lijstIn) || lijstIn.length === 0) throw new Fout(400, 'Verwacht {"klanten": [...]} met minstens 1 klant.');
+  if (lijstIn.length > 500) throw new Fout(400, 'Maximaal 500 klanten per import.');
+  const invoer = lijstIn.map((k, i) => {
+    const naam = tekst(k && k.naam, 'Naam (rij ' + (i + 1) + ')', 120);
+    if (!naam) throw new Fout(400, 'Rij ' + (i + 1) + ': naam ontbreekt.');
+    return {
+      naam,
+      btwNummer: tekst(k.btwNummer, 'Btw-nummer (rij ' + (i + 1) + ')', 30),
+      adres: tekst(k.adres, 'Adres (rij ' + (i + 1) + ')', 300),
+      billitPartyId: tekst(k.billitPartyId, 'Billit-ID (rij ' + (i + 1) + ')', 30),
+    };
+  });
+  const bestaand = (await lijst('klanten')).map(strip);
+  const uit = { nieuw: [], bijgewerkt: [], ongewijzigd: [] };
+  for (const k of invoer) {
+    const match =
+      (k.billitPartyId && bestaand.find((x) => x.billitPartyId === k.billitPartyId)) ||
+      (k.btwNummer && bestaand.find((x) => normBtw(x.btwNummer) === normBtw(k.btwNummer))) ||
+      bestaand.find((x) => normNaam(x.naam) === normNaam(k.naam));
+    if (match) {
+      const nieuw = { ...match, ...k, billitPartyId: k.billitPartyId || match.billitPartyId || '' };
+      const veranderd = ['naam', 'btwNummer', 'adres', 'billitPartyId'].some((v) => (match[v] || '') !== (nieuw[v] || ''));
+      if (!veranderd) { uit.ongewijzigd.push(k.naam); continue; }
+      const { id, ...velden } = nieuw;
+      await tabel('klanten').upsertEntity({ partitionKey: 'klant', rowKey: id, ...velden }, 'Replace');
+      Object.assign(match, nieuw);
+      uit.bijgewerkt.push(k.naam);
+    } else {
+      const id = k.billitPartyId ? 'billit-' + k.billitPartyId : crypto.randomUUID();
+      const e = { partitionKey: 'klant', rowKey: id, ...k, standaardWerktypeId: '', actief: true };
+      await tabel('klanten').upsertEntity(e, 'Replace');
+      bestaand.push(strip(e));
+      uit.nieuw.push(k.naam);
+    }
+  }
+  return { status: 200, jsonBody: uit };
 }
 
 async function bewaarWerktype(b) {
@@ -149,6 +196,7 @@ async function behandel({ method, pad, query, body, headers }) {
   try {
     await zorgVoorTabellen(); // eerst tabellen + startgegevens, ongeacht welke aanroep als eerste komt
     if (method === 'GET' && pad === 'stamdata') return await stamdata();
+    if (method === 'POST' && pad === 'klanten/import') return await importeerKlanten(body);
     if (method === 'POST' && delen.length === 1 && BEWAAR[delen[0]]) return await BEWAAR[delen[0]](body || {});
     if (method === 'DELETE' && delen[0] === 'omschrijvingen' && delen.length === 2) return await verwijderOmschrijving(delen[1]);
     if (method === 'GET' && pad === 'registraties') return await registraties(query.maand);

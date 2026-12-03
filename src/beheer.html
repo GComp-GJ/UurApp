@@ -29,6 +29,13 @@
       <div class="rij2"><button class="knop tweede" type="reset">Nieuw</button><button class="knop">Bewaar klant</button></div>
     </form>
     <ul id="lKlant" class="lijst" style="margin-top:8px"></ul>
+    <form id="fImport" class="kaart" style="margin-top:8px">
+      <label>Klanten importeren (bestand uit Billit, .json)
+        <input type="file" name="bestand" accept=".json,application/json" required>
+      </label>
+      <p class="voorbeeld">Bestaande klanten worden aangevuld (standaardtype blijft), nieuwe toegevoegd. Opnieuw importeren maakt geen dubbels.</p>
+      <button class="knop tweede">Importeer klanten</button>
+    </form>
 
     <h2>Werktypes</h2>
     <form id="fWerktype" class="kaart">
