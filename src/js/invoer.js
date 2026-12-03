@@ -24,21 +24,26 @@
   const klantVan = (id) => data.klanten.find((k) => k.id === id);
   const werktypeVan = (id) => data.werktypes.find((w) => w.id === id);
 
+  // Bij openen is er bewust geen klant gekozen: je kiest altijd zelf.
   function vulKeuzes() {
-    el.klant.replaceChildren(...data.klanten.filter((k) => k.actief).map((k) => optie(k.id, k.naam)));
-    el.werktype.replaceChildren(...data.werktypes.filter((w) => w.actief)
-      .map((w) => optie(w.id, w.naam + ' · ' + Api.euro(w.tariefCent)))); 
-    const laatste = opslag.lees('laatsteKlant');
-    if (laatste && klantVan(laatste)?.actief) el.klant.value = laatste;
+    el.klant.replaceChildren(optie('', '— kies klant —'),
+      ...data.klanten.filter((k) => k.actief).map((k) => optie(k.id, k.naam)));
+    el.werktype.replaceChildren(optie('', '— kies werktype —'),
+      ...data.werktypes.filter((w) => w.actief).map((w) => optie(w.id, w.naam + ' · ' + Api.euro(w.tariefCent))));
+    el.klant.value = '';
     klantGekozen();
   }
 
   function klantGekozen() {
-    const k = klantVan(el.klant.value);
-    const voorstel = Rekenregels.voorgesteldWerktype(k);
-    const laatsteType = opslag.lees('laatsteType:' + el.klant.value);
-    const kandidaat = [voorstel, laatsteType].find((id) => id && werktypeVan(id)?.actief);
-    if (kandidaat) el.werktype.value = kandidaat;
+    if (!el.klant.value) {
+      el.werktype.value = '';
+    } else {
+      const k = klantVan(el.klant.value);
+      const voorstel = Rekenregels.voorgesteldWerktype(k);
+      const laatsteType = opslag.lees('laatsteType:' + el.klant.value);
+      const kandidaat = [voorstel, laatsteType].find((id) => id && werktypeVan(id)?.actief);
+      if (kandidaat) el.werktype.value = kandidaat;
+    }
     vulOmschrijvingen();
   }
 
@@ -75,7 +80,7 @@
       const gewerkt = Rekenregels.minutenTussen(el.van.value, el.tot.value);
       const af = Rekenregels.rondAf(gewerkt);
       const bedrag = el.nietFactureren.checked ? 'niet gefactureerd' : (w ? Api.euro(Rekenregels.bedragCent(af, w.tariefCent)) : '');
-      el.voorbeeld.textContent = Api.duur(gewerkt) + ' gewerkt → ' + Api.duur(af) + ' aangerekend · ' + bedrag;
+      el.voorbeeld.textContent = Api.duur(gewerkt) + ' gewerkt → ' + Api.duur(af) + ' aangerekend' + (bedrag ? ' · ' + bedrag : '');
     } catch (e) {
       el.voorbeeld.textContent = el.van.value && el.tot.value ? e.message : '';
     }
@@ -140,7 +145,6 @@
         van: el.van.value, tot: el.tot.value, omschrijving: el.omschrijving.value,
         nietFactureren: el.nietFactureren.checked, bewaarOmschrijving: el.bewaar.checked,
       });
-      opslag.schrijf('laatsteKlant', reg.klantId);
       opslag.schrijf('laatsteType:' + reg.klantId, reg.werktypeId);
       Api.toonOk(melding, 'Opgeslagen: ' + reg.klantNaam + ', ' + Api.duur(reg.afgerondeMinuten) +
         (reg.factureerbaar ? ' → ' + Api.euro(reg.bedragCent) : ' (niet factureren)'));
