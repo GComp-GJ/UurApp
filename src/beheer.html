@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f3d5e">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/app.css">
+  <title>Uren · Beheer</title>
+</head>
+<body>
+  <header class="balk">
+    <h1>Beheer</h1>
+    <nav><a href="/">Invoer</a></nav>
+  </header>
+  <main>
+    <div id="melding" class="melding" role="alert" hidden></div>
+
+    <h2>Klanten</h2>
+    <form id="fKlant" class="kaart">
+      <input type="hidden" name="id">
+      <label>Naam <input name="naam" required maxlength="120"></label>
+      <label>Btw-nummer <input name="btwNummer" maxlength="30" placeholder="BE0123456789"></label>
+      <label>Adres <input name="adres" maxlength="300"></label>
+      <label>Standaard werktype <select name="standaardWerktypeId"></select></label>
+      <label class="vinkje"><input type="checkbox" name="actief" checked> Actief</label>
+      <div class="rij2"><button class="knop tweede" type="reset">Nieuw</button><button class="knop">Bewaar klant</button></div>
+    </form>
+    <ul id="lKlant" class="lijst" style="margin-top:8px"></ul>
+
+    <h2>Werktypes</h2>
+    <form id="fWerktype" class="kaart">
+      <input type="hidden" name="id">
+      <label>Naam <input name="naam" required maxlength="120"></label>
+      <label>Tarief per uur (EUR, excl. btw) <input name="tarief" type="number" min="0" step="0.01" inputmode="decimal" required></label>
+      <label class="vinkje"><input type="checkbox" name="actief" checked> Actief</label>
+      <p class="voorbeeld">Een nieuw tarief geldt alleen voor nieuwe registraties.</p>
+      <div class="rij2"><button class="knop tweede" type="reset">Nieuw</button><button class="knop">Bewaar werktype</button></div>
+    </form>
+    <ul id="lWerktype" class="lijst" style="margin-top:8px"></ul>
+
+    <h2>Omschrijvingen</h2>
+    <form id="fOmschrijving" class="kaart">
+      <input type="hidden" name="id">
+      <label>Tekst <input name="tekst" required maxlength="300"></label>
+      <label>Werktype <select name="werktypeId"></select></label>
+      <label>Klant (optioneel) <select name="klantId"></select></label>
+      <div class="rij2"><button class="knop tweede" type="reset">Nieuw</button><button class="knop">Bewaar omschrijving</button></div>
+    </form>
+    <ul id="lOmschrijving" class="lijst" style="margin-top:8px"></ul>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/beheer.js"></script>
+</body>
+</html>

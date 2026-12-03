@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Geen toegang</title>
+  <style>
+    :root { --bg:#f4f6f8; --tekst:#1b2430; --accent:#0f3d5e; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#11161c; --tekst:#e6ebf0; --accent:#4f9bd1; } }
+    body { margin:0; padding:32px 16px; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--tekst); }
+    a { color:var(--accent); }
+  </style>
+</head>
+<body>
+  <h1>Geen toegang</h1>
+  <p>Je bent ingelogd, maar dit account heeft geen toegang tot de uur-app.</p>
+  <p><a href="/.auth/logout?post_logout_redirect_uri=/">Uitloggen en met een ander account inloggen</a></p>
+</body>
+</html>

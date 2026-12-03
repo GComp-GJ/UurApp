@@ -1,0 +1,14 @@
+{
+  "name": "uurapp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Uur-app G-Comp: Static Web App (src) + ingebouwde Functions (api)",
+  "scripts": {
+    "test": "npm --prefix api test",
+    "test:integratie": "node tools/integratie.js",
+    "dev": "node tools/devserver.js"
+  },
+  "devDependencies": {
+    "azurite": "3.38.0"
+  }
+}

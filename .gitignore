@@ -1,0 +1,7 @@
+node_modules/
+local.settings.json
+.env
+*.log
+__azurite_*
+__blobstorage__/
+__queuestorage__/

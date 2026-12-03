@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f3d5e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Uren">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/app.css">
+  <title>Uren</title>
+</head>
+<body>
+  <header class="balk">
+    <h1>Uren</h1>
+    <nav><a href="/beheer.html">Beheer</a> <a href="/.auth/logout?post_logout_redirect_uri=/">Uit</a></nav>
+  </header>
+
+  <main>
+    <div id="melding" class="melding" role="alert" hidden></div>
+
+    <form id="invoer" autocomplete="off">
+      <label>Klant
+        <select id="klant" required></select>
+      </label>
+
+      <div class="rij3">
+        <label>Datum <input id="datum" type="date" required></label>
+        <label>Van <input id="van" type="time" required></label>
+        <label>Tot <input id="tot" type="time" required></label>
+      </div>
+
+      <label>Werktype
+        <select id="werktype" required></select>
+      </label>
+
+      <label>Omschrijving
+        <input id="omschrijving" list="omschrijvingen" required maxlength="500" placeholder="Kies of typ">
+        <datalist id="omschrijvingen"></datalist>
+      </label>
+      <div id="snelkeuze" class="chips"></div>
+
+      <label class="vinkje"><input id="bewaar" type="checkbox"> Bewaar als vaste omschrijving</label>
+      <label class="vinkje"><input id="nietFactureren" type="checkbox"> Niet factureren</label>
+
+      <p id="voorbeeld" class="voorbeeld" aria-live="polite"></p>
+
+      <button id="opslaan" type="submit" class="knop">Opslaan</button>
+    </form>
+
+    <section>
+      <h2>Recent <small id="maandlabel"></small></h2>
+      <ul id="recent" class="lijst"></ul>
+    </section>
+  </main>
+
+  <script src="/js/rekenregels.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/invoer.js"></script>
+</body>
+</html>
