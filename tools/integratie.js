@@ -19,6 +19,12 @@ const EIGENAAR = principal(['eigenaar']);
     r = await roep('GET', 'stamdata', { headers: principal([]) });
     assert.equal(r.status, 403); stap('ingelogd zonder rol eigenaar: 403');
 
+    // Lege database: de pagina vraagt registraties en stamdata tegelijk op (bug 3/12: TableNotFound)
+    const [regs, stam] = await Promise.all([roep('GET', 'registraties', { query: { maand: '2026-12' } }), roep('GET', 'stamdata')]);
+    assert.equal(regs.status, 200, JSON.stringify(regs.jsonBody)); assert.deepEqual(regs.jsonBody, []);
+    assert.equal(stam.status, 200);
+    stap('lege database: registraties en stamdata tegelijk opvragen werkt');
+
     r = await roep('GET', 'stamdata');
     assert.equal(r.status, 200);
     const { klanten, werktypes } = r.jsonBody;

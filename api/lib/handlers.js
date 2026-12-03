@@ -27,7 +27,6 @@ const tekst = (v, veld, max = 300) => {
 
 // ---------- stamdata ----------
 async function stamdata() {
-  await zorgVoorTabellen();
   const [klanten, werktypes, omschrijvingen] = await Promise.all([
     lijst('klanten'), lijst('werktypes'), lijst('omschrijvingen'),
   ]);
@@ -102,7 +101,6 @@ async function registraties(maand) {
 }
 
 async function nieuweRegistratie(b) {
-  await zorgVoorTabellen();
   const klant = b.klantId && (await haal('klanten', 'klant', String(b.klantId)));
   if (!klant) throw new Fout(400, 'Kies een bestaande klant.');
   const werktype = b.werktypeId && (await haal('werktypes', 'werktype', String(b.werktypeId)));
@@ -149,6 +147,7 @@ async function behandel({ method, pad, query, body, headers }) {
   if (!heeftRol(headers)) return { status: 403, jsonBody: { fout: 'Geen toegang: rol eigenaar vereist.' } };
   const delen = pad.split('/').filter(Boolean);
   try {
+    await zorgVoorTabellen(); // eerst tabellen + startgegevens, ongeacht welke aanroep als eerste komt
     if (method === 'GET' && pad === 'stamdata') return await stamdata();
     if (method === 'POST' && delen.length === 1 && BEWAAR[delen[0]]) return await BEWAAR[delen[0]](body || {});
     if (method === 'DELETE' && delen[0] === 'omschrijvingen' && delen.length === 2) return await verwijderOmschrijving(delen[1]);
