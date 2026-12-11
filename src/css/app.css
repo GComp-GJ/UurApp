@@ -66,3 +66,7 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; margi
   background: var(--accent); color: var(--accent-tekst); border: 0; }
 .lijst .stappen .knop.tweede { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
 .factuur > .knop.link { margin-top: 10px; }
+.etiket.inBillit { border-color: var(--ok); color: var(--ok); }
+.etiket.controleren { border-color: var(--fout); color: var(--fout); }
+.lijst li.factuur .melding { margin: 8px 0 0; font-size: .85rem; }
+#fMaand .knop { margin-bottom: 4px; }

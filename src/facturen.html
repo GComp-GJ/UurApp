@@ -20,7 +20,13 @@
 
     <form id="fMaand" class="kaart">
       <label>Maand <input id="maand" type="month" required></label>
-      <p class="voorbeeld">Werkwijze: 1. factuur klaarzetten · 2. opdracht kopiëren en in Claude plakken (de Billit-connector maakt het concept) · 3. pdf-bijlage in Billit aan het concept koppelen · 4. factuurnummer hier invullen.</p>
+      <p id="billitStatus" class="voorbeeld"></p>
+      <button id="run" type="button" class="knop">Run: alle klanten van deze maand naar Billit</button>
+      <p class="voorbeeld">De run gebeurt ook automatisch op de laatste dag van de maand. Billit verstuurt niets: je kijkt elke factuur na en verstuurt ze zelf in Billit.</p>
+      <details id="runsBlok" hidden>
+        <summary>Runs van deze maand</summary>
+        <ul id="lRuns" class="lijst" style="margin-top:8px"></ul>
+      </details>
     </form>
 
     <h2>Te factureren <small id="maandlabel"></small></h2>

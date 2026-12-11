@@ -5,7 +5,10 @@
   const knop = (tekst, actie) => { const b = el('button', tekst); b.type = 'button'; b.addEventListener('click', actie); return b; };
   const uren = (n) => new Intl.NumberFormat('nl-BE', { maximumFractionDigits: 2 }).format(n) + ' u';
   const datumKort = (iso) => new Date(iso + 'T00:00').toLocaleDateString('nl-BE', { weekday: 'short', day: 'numeric', month: 'short' });
-  const STATUS = { klaargezet: 'klaargezet', gefactureerd: 'gefactureerd', geannuleerd: 'geannuleerd', open: 'open' };
+  const STATUS = {
+    klaargezet: 'klaargezet', gefactureerd: 'gefactureerd', geannuleerd: 'geannuleerd', open: 'open',
+    inBillit: 'in Billit', controleren: 'nakijken', verzenden: 'bezig',
+  };
 
   let overzicht = null;
   let gekozenKlant = '';
@@ -83,9 +86,12 @@
       const links = el('div');
       links.append(el('div', f.klantNaam + ' · ' + Api.euro(f.exclCent) + ' excl.'),
         el('div', f.titel + ' · ' + f.aantalRegistraties + ' registraties' + (f.billitReferentie ? ' · Billit ' + f.billitReferentie : ''), 'meta'));
-      kop.append(links, el('span', f.status, 'etiket ' + f.status));
+      kop.append(links, el('span', STATUS[f.status] || f.status, 'etiket ' + f.status));
       li.append(kop);
+      if (f.laatsteFout && f.status !== 'inBillit' && f.status !== 'gefactureerd') li.append(el('div', f.laatsteFout, 'melding'));
       if (f.status === 'klaargezet') li.append(stappen(f));
+      else if (f.status === 'controleren') li.append(nakijken(f));
+      else if (f.status === 'inBillit') li.append(inBillit(f));
       else if (f.status === 'gefactureerd') li.append(pdfLink(f));
       return li;
     }));
@@ -98,8 +104,42 @@
     return a;
   }
 
-  function stappen(f) {
+  function inBillit(f) {
     const blok = el('div', null, 'stappen');
+    blok.append(el('p', 'Concept staat in Billit' + (f.billitOmgeving === 'sandbox' ? ' (sandbox)' : '') +
+      ' met de pdf als bijlage. Kijk het na en verstuur het in Billit.', 'voorbeeld'), pdfLink(f));
+    const annuleer = knop('Annuleer (uren weer open)', () => actie(f, 'annuleer', {},
+      'Verwijder eerst het concept in Billit. Daarna de factuur hier annuleren? De uren komen weer open te staan.'));
+    annuleer.className = 'knop tweede';
+    blok.append(annuleer);
+    return blok;
+  }
+
+  function nakijken(f) {
+    const blok = el('div', null, 'stappen');
+    const ref = el('input'); ref.placeholder = 'Factuurnummer uit Billit'; ref.maxLength = 60;
+    const ok = knop('Markeer als gefactureerd', () => actie(f, 'gefactureerd', { billitReferentie: ref.value }, null));
+    ok.className = 'knop';
+    const annuleer = knop('Annuleer (uren weer open)', () => actie(f, 'annuleer', {}, 'Factuur annuleren? De uren komen weer open te staan.'));
+    annuleer.className = 'knop tweede';
+    blok.append(el('label', 'Bestaat de factuur in Billit? Vul dan het nummer in. Zo niet: annuleer en zet opnieuw klaar.'), ref, ok, annuleer, pdfLink(f));
+    return blok;
+  }
+
+  function stappen(f) {
+    const api = overzicht.billit && overzicht.billit.ingesteld;
+    const wrap = el('div');
+    if (api) {
+      const blokApi = el('div', null, 'stappen');
+      const stuur = knop('Maak concept in Billit (met pdf)', () => actie(f, 'billit', {}, null));
+      stuur.className = 'knop';
+      const annuleer = knop('Annuleer (uren weer open)', () => actie(f, 'annuleer', {}, 'Factuur annuleren? De uren komen weer open te staan.'));
+      annuleer.className = 'knop tweede';
+      blokApi.append(stuur, pdfLink(f), annuleer);
+      wrap.append(blokApi);
+    }
+    const blok = el('div', null, 'stappen');
+    if (api) { const d = el('details'); d.append(el('summary', 'Zonder API (via Claude)'), blok); wrap.append(d); } else wrap.append(blok);
     const opdracht = el('textarea'); opdracht.readOnly = true; opdracht.rows = 8; opdracht.placeholder = 'Opdracht laden…';
     Api.get('facturen/' + f.maand + '/' + f.id).then((d) => { opdracht.value = d.opdracht; }).catch((e) => Api.toonFout(melding, e));
     const kopieer = knop('Kopieer opdracht voor Claude', async () => {
@@ -114,8 +154,9 @@
     annuleer.className = 'knop tweede';
     blok.append(el('label', '1. Opdracht voor de Billit-connector'), opdracht, kopieer,
       el('label', '2. Pdf-bijlage koppelen aan het concept in Billit'), pdfLink(f),
-      el('label', '3. Na nakijken in Billit'), ref, gefactureerd, annuleer);
-    return blok;
+      el('label', '3. Na nakijken in Billit'), ref, gefactureerd);
+    if (!api) blok.append(annuleer);
+    return wrap;
   }
 
   async function actie(f, soort, body, vraag) {
@@ -123,7 +164,7 @@
     try {
       await Api.post('facturen/' + f.maand + '/' + f.id + '/' + soort, body);
       await laad();
-      Api.toonOk(melding, soort === 'annuleer' ? 'Geannuleerd: de uren staan weer open.' : 'Gefactureerd.');
+      Api.toonOk(melding, { annuleer: 'Geannuleerd: de uren staan weer open.', billit: 'Concept staat in Billit. Kijk het na en verstuur het daar.' }[soort] || 'Gefactureerd.');
     } catch (e) { Api.toonFout(melding, e); }
     melding.scrollIntoView({ behavior: 'smooth' });
   }
@@ -134,8 +175,42 @@
     overzicht = await Api.get('facturatie?maand=' + maand);
     toonKlanten();
     toonFacturen();
+    toonBillit();
     if (gekozenKlant) await kiesKlant(gekozenKlant); else toonDetail(null);
   }
+
+  function toonBillit() {
+    const b = overzicht.billit || {};
+    $('billitStatus').textContent = b.ingesteld
+      ? 'Billit-API: ' + (b.sandbox ? 'sandbox (testomgeving)' : 'productie') + '.'
+      : 'Billit-API is nog niet ingesteld: gebruik de stappen via Claude.';
+    $('run').hidden = !b.ingesteld;
+    const runs = overzicht.runs || [];
+    $('runsBlok').hidden = !runs.length;
+    $('lRuns').replaceChildren(...runs.map((r) => {
+      const li = el('li');
+      const links = el('div');
+      links.append(el('div', new Date(r.id.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z$/, 'T$1:$2:$3.$4Z')).toLocaleString('nl-BE') + ' · ' + r.bron),
+        el('div', r.aantalOk + ' gelukt, ' + r.aantalFout + ' mislukt' +
+          (r.resultaat.filter((x) => !x.ok).map((x) => ' · ' + x.klantNaam + ': ' + x.fout).join('')), 'meta'));
+      li.append(links);
+      return li;
+    }));
+  }
+
+  $('run').addEventListener('click', async () => {
+    const maand = $('maand').value;
+    if (!confirm('Voor alle klanten met open uren in ' + maand + ' een concept in Billit maken?')) return;
+    const b = $('run'); b.disabled = true;
+    try {
+      const r = await Api.post('facturatie/run', { maand });
+      await laad();
+      const tekst = r.aantalOk + ' concept(en) in Billit, ' + r.aantalFout + ' mislukt.';
+      if (r.aantalFout) Api.toonFout(melding, new Error(tekst + ' ' + r.resultaat.filter((x) => !x.ok).map((x) => x.klantNaam + ': ' + x.fout).join(' · ')));
+      else Api.toonOk(melding, r.resultaat.length ? tekst : 'Geen open uren in deze maand.');
+    } catch (e) { Api.toonFout(melding, e); }
+    finally { b.disabled = false; melding.scrollIntoView({ behavior: 'smooth' }); }
+  });
 
   $('klaarzetten').addEventListener('click', async () => {
     const b = $('klaarzetten'); b.disabled = true;
