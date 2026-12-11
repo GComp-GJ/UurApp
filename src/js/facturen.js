@@ -1,0 +1,155 @@
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const melding = $('melding');
+  const el = (tag, tekst, cls) => { const e = document.createElement(tag); if (tekst != null) e.textContent = tekst; if (cls) e.className = cls; return e; };
+  const knop = (tekst, actie) => { const b = el('button', tekst); b.type = 'button'; b.addEventListener('click', actie); return b; };
+  const uren = (n) => new Intl.NumberFormat('nl-BE', { maximumFractionDigits: 2 }).format(n) + ' u';
+  const datumKort = (iso) => new Date(iso + 'T00:00').toLocaleDateString('nl-BE', { weekday: 'short', day: 'numeric', month: 'short' });
+  const STATUS = { klaargezet: 'klaargezet', gefactureerd: 'gefactureerd', geannuleerd: 'geannuleerd', open: 'open' };
+
+  let overzicht = null;
+  let gekozenKlant = '';
+
+  function vorigeMaand() {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+    return d.toLocaleDateString('sv-SE').slice(0, 7);
+  }
+
+  function leeg(ul, tekst) { ul.replaceChildren(el('li', tekst, 'leeg')); }
+
+  function toonKlanten() {
+    const ul = $('lKlanten');
+    $('maandlabel').textContent = overzicht.titel.replace('Werkuren ', '');
+    const rijen = overzicht.klanten.filter((k) => k.openFactureerbaar || k.klaargezet || k.gefactureerd || k.nietFactureerbaar);
+    if (!rijen.length) return leeg(ul, 'Geen uren in deze maand.');
+    ul.replaceChildren(...rijen.map((k) => {
+      const li = el('li');
+      const links = el('div');
+      const titel = el('div', k.klantNaam + (k.openFactureerbaar ? ' · ' + Api.euro(k.totalen.exclCent) : ''));
+      const delen = [];
+      if (k.openFactureerbaar) delen.push(k.openFactureerbaar + ' open');
+      if (k.klaargezet) delen.push(k.klaargezet + ' klaargezet');
+      if (k.gefactureerd) delen.push(k.gefactureerd + ' gefactureerd');
+      if (k.nietFactureerbaar) delen.push(k.nietFactureerbaar + ' gratis');
+      if (!k.billitPartyId) delen.push('geen Billit-ID');
+      links.append(titel, el('div', delen.join(' · '), 'meta'));
+      li.append(links, knop('Bekijk', () => kiesKlant(k.klantId)));
+      return li;
+    }));
+  }
+
+  async function kiesKlant(klantId) {
+    gekozenKlant = klantId;
+    try {
+      const d = await Api.get('facturatie?maand=' + $('maand').value + '&klantId=' + encodeURIComponent(klantId));
+      toonDetail(d.klanten[0]);
+    } catch (e) { Api.toonFout(melding, e); }
+  }
+
+  function toonDetail(k) {
+    const sec = $('detail');
+    if (!k) { sec.hidden = true; return; }
+    sec.hidden = false;
+    $('dTitel').textContent = k.klantNaam;
+    const tabel = $('dRegels');
+    const kop = el('tr'); for (const t of ['Werktype', 'Aantal', 'Prijs', 'Bedrag']) kop.append(el('th', t));
+    tabel.replaceChildren(kop, ...k.regels.map((r) => {
+      const tr = el('tr');
+      tr.append(el('td', r.werktypeNaam), el('td', uren(r.uren)), el('td', Api.euro(r.tariefCent)), el('td', Api.euro(r.bedragCent)));
+      return tr;
+    }));
+    tabel.hidden = !k.regels.length;
+    $('dTotaal').textContent = k.regels.length
+      ? 'Excl. btw ' + Api.euro(k.totalen.exclCent) + ' · btw 21% ' + Api.euro(k.totalen.btwCent) + ' · incl. ' + Api.euro(k.totalen.inclCent)
+      : 'Geen open factureerbare uren.';
+    $('dRegs').replaceChildren(...k.registraties.map((r) => {
+      const li = el('li');
+      const links = el('div');
+      const t = el('div', datumKort(r.datum) + ' ' + r.van + '–' + r.tot + ' · ' + Api.duur(r.afgerondeMinuten));
+      if (!r.factureerbaar) t.append(el('span', 'gratis', 'gratis'));
+      links.append(t, el('div', r.werktypeNaam + ' · ' + r.omschrijving, 'meta'));
+      li.append(links, el('span', STATUS[r.status] || r.status, 'etiket ' + r.status));
+      return li;
+    }));
+    $('klaarzetten').hidden = !k.openFactureerbaar;
+  }
+
+  function toonFacturen() {
+    const ul = $('lFacturen');
+    if (!overzicht.facturen.length) return leeg(ul, 'Nog geen facturen voor deze maand.');
+    ul.replaceChildren(...overzicht.facturen.map((f) => {
+      const li = el('li', null, 'factuur');
+      const kop = el('div', null, 'factuurkop');
+      const links = el('div');
+      links.append(el('div', f.klantNaam + ' · ' + Api.euro(f.exclCent) + ' excl.'),
+        el('div', f.titel + ' · ' + f.aantalRegistraties + ' registraties' + (f.billitReferentie ? ' · Billit ' + f.billitReferentie : ''), 'meta'));
+      kop.append(links, el('span', f.status, 'etiket ' + f.status));
+      li.append(kop);
+      if (f.status === 'klaargezet') li.append(stappen(f));
+      else if (f.status === 'gefactureerd') li.append(pdfLink(f));
+      return li;
+    }));
+  }
+
+  function pdfLink(f) {
+    const a = el('a', 'Pdf-bijlage', 'knop tweede link');
+    a.href = '/api/facturen/' + f.maand + '/' + f.id + '/pdf';
+    a.target = '_blank'; a.rel = 'noopener';
+    return a;
+  }
+
+  function stappen(f) {
+    const blok = el('div', null, 'stappen');
+    const opdracht = el('textarea'); opdracht.readOnly = true; opdracht.rows = 8; opdracht.placeholder = 'Opdracht laden…';
+    Api.get('facturen/' + f.maand + '/' + f.id).then((d) => { opdracht.value = d.opdracht; }).catch((e) => Api.toonFout(melding, e));
+    const kopieer = knop('Kopieer opdracht voor Claude', async () => {
+      try { await navigator.clipboard.writeText(opdracht.value); Api.toonOk(melding, 'Gekopieerd. Plak het in Claude om het concept in Billit te maken.'); }
+      catch { opdracht.select(); Api.toonOk(melding, 'Selecteer en kopieer de tekst zelf.'); }
+    });
+    kopieer.className = 'knop';
+    const ref = el('input'); ref.placeholder = 'Factuurnummer of referentie uit Billit'; ref.maxLength = 60;
+    const gefactureerd = knop('Markeer als gefactureerd', () => actie(f, 'gefactureerd', { billitReferentie: ref.value }, null));
+    gefactureerd.className = 'knop';
+    const annuleer = knop('Annuleer (uren weer open)', () => actie(f, 'annuleer', {}, 'Factuur annuleren? De uren komen weer open te staan.'));
+    annuleer.className = 'knop tweede';
+    blok.append(el('label', '1. Opdracht voor de Billit-connector'), opdracht, kopieer,
+      el('label', '2. Pdf-bijlage koppelen aan het concept in Billit'), pdfLink(f),
+      el('label', '3. Na nakijken in Billit'), ref, gefactureerd, annuleer);
+    return blok;
+  }
+
+  async function actie(f, soort, body, vraag) {
+    if (vraag && !confirm(vraag)) return;
+    try {
+      await Api.post('facturen/' + f.maand + '/' + f.id + '/' + soort, body);
+      await laad();
+      Api.toonOk(melding, soort === 'annuleer' ? 'Geannuleerd: de uren staan weer open.' : 'Gefactureerd.');
+    } catch (e) { Api.toonFout(melding, e); }
+    melding.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  async function laad() {
+    const maand = $('maand').value;
+    $('csvMaand').href = '/api/export?maand=' + maand;
+    overzicht = await Api.get('facturatie?maand=' + maand);
+    toonKlanten();
+    toonFacturen();
+    if (gekozenKlant) await kiesKlant(gekozenKlant); else toonDetail(null);
+  }
+
+  $('klaarzetten').addEventListener('click', async () => {
+    const b = $('klaarzetten'); b.disabled = true;
+    try {
+      await Api.post('facturen', { maand: $('maand').value, klantId: gekozenKlant });
+      await laad();
+      Api.toonOk(melding, 'Factuur klaargezet. Volg de stappen onder "Facturen deze maand".');
+      $('lFacturen').scrollIntoView({ behavior: 'smooth' });
+    } catch (e) { Api.toonFout(melding, e); melding.scrollIntoView({ behavior: 'smooth' }); }
+    finally { b.disabled = false; }
+  });
+  $('maand').addEventListener('change', () => { gekozenKlant = ''; laad().catch((e) => Api.toonFout(melding, e)); });
+  $('fMaand').addEventListener('submit', (ev) => ev.preventDefault());
+
+  $('maand').value = vorigeMaand();
+  laad().catch((e) => Api.toonFout(melding, e));
+})();

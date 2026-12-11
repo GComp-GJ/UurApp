@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const { tabel, lijst, zorgVoorTabellen } = require('./opslag');
 const { heeftRol } = require('./auth');
 const regels = require('./rekenregels');
+const { maakBijlage } = require('./pdf');
 
 class Fout extends Error {
   constructor(status, bericht) { super(bericht); this.status = status; }
@@ -187,6 +188,225 @@ async function verwijderRegistratie(maand, id) {
   return { status: 204 };
 }
 
+// ---------- facturatie (fase 2) ----------
+// Statussen van een registratie: open -> klaargezet (op een factuur) -> gefactureerd.
+// Een factuur: klaargezet -> gefactureerd, of klaargezet -> geannuleerd (uren weer open).
+const AFZENDER = () => process.env.AFZENDER || 'G-Comp BV';
+const maandNaam = (maand) => new Date(maand + '-01T12:00:00Z').toLocaleDateString('nl-BE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const titelVoor = (maand) => 'Werkuren ' + maandNaam(maand);
+const getal = (n) => new Intl.NumberFormat('nl-BE', { maximumFractionDigits: 2 }).format(n);
+const euro = (cent) => new Intl.NumberFormat('nl-BE', { style: 'currency', currency: 'EUR' }).format(cent / 100).replace(/\s/g, ' ');
+
+function controleerMaand(maand) {
+  if (!MAAND.test(maand || '')) throw new Fout(400, 'Parameter maand moet JJJJ-MM zijn.');
+  return maand;
+}
+
+const regsVanMaand = async (maand) => lijst('registraties', `PartitionKey eq '${maand}'`);
+const factuurUit = (e) => {
+  const f = strip(e);
+  return { ...f, maand: e.partitionKey, registratieIds: JSON.parse(f.registratieIds || '[]'), regels: JSON.parse(f.regels || '[]') };
+};
+
+// Tekst om in Claude te plakken; de Billit-connector maakt er een concept van.
+function opdrachtVoorClaude(f, klant) {
+  const k = klant || {};
+  const id = [k.billitPartyId && 'Billit-ID ' + k.billitPartyId, k.btwNummer && 'btw ' + k.btwNummer].filter(Boolean).join(', ');
+  return [
+    'Maak in Billit een conceptfactuur aan. Niet versturen.',
+    '- Klant: ' + f.klantNaam + (id ? ' (' + id + ')' : ''),
+    '- Referentie: ' + f.titel,
+    '- Regels (eenheidsprijs excl. btw, btw 21%):',
+    ...f.regels.map((r, i) => '  ' + (i + 1) + '. ' + r.werktypeNaam + ': ' + getal(r.uren) + ' uur x ' + euro(r.tariefCent)),
+    '- Verwacht totaal excl. btw: ' + euro(f.exclCent),
+    '- Opmerking op de factuur: Details per prestatie in de bijlage.',
+  ].join('\n');
+}
+
+async function facturatie(maand, klantId) {
+  controleerMaand(maand);
+  const [regs, facturen, klanten] = await Promise.all([
+    regsVanMaand(maand), lijst('facturen', `PartitionKey eq '${maand}'`), lijst('klanten'),
+  ]);
+  const perKlant = new Map();
+  for (const e of regs) {
+    const r = strip(e);
+    if (klantId && r.klantId !== klantId) continue;
+    const k = perKlant.get(r.klantId) || { klantId: r.klantId, klantNaam: r.klantNaam, registraties: [] };
+    k.registraties.push({ ...r, maand });
+    perKlant.set(r.klantId, k);
+  }
+  const uit = [...perKlant.values()].map((k) => {
+    const klant = klanten.find((x) => x.rowKey === k.klantId);
+    const open = k.registraties.filter((r) => r.status === 'open');
+    const regelsOpen = regels.factuurRegels(open);
+    return {
+      klantId: k.klantId,
+      klantNaam: (klant && klant.naam) || k.klantNaam,
+      billitPartyId: (klant && klant.billitPartyId) || '',
+      openFactureerbaar: open.filter((r) => r.factureerbaar).length,
+      nietFactureerbaar: k.registraties.filter((r) => !r.factureerbaar).length,
+      klaargezet: k.registraties.filter((r) => r.status === 'klaargezet').length,
+      gefactureerd: k.registraties.filter((r) => r.status === 'gefactureerd').length,
+      regels: regelsOpen,
+      totalen: regels.factuurTotalen(regelsOpen),
+      registraties: klantId ? k.registraties.sort((a, b) => (a.datum + a.van).localeCompare(b.datum + b.van)) : undefined,
+    };
+  }).sort((a, b) => a.klantNaam.localeCompare(b.klantNaam, 'nl'));
+  const fl = facturen.map(factuurUit)
+    .filter((f) => !klantId || f.klantId === klantId)
+    .map(({ registratieIds, ...f }) => ({ ...f, aantalRegistraties: registratieIds.length }))
+    .sort((a, b) => String(b.aangemaakt).localeCompare(String(a.aangemaakt)));
+  return { status: 200, jsonBody: { maand, titel: titelVoor(maand), klanten: uit, facturen: fl } };
+}
+
+async function zetRegistratiesTerug(maand, ids, velden) {
+  for (const id of ids) {
+    await tabel('registraties').updateEntity({ partitionKey: maand, rowKey: id, ...velden }, 'Merge', { etag: '*' });
+  }
+}
+
+async function zetFactuurKlaar(b) {
+  const maand = controleerMaand(b.maand);
+  const klant = b.klantId && (await haal('klanten', 'klant', String(b.klantId)));
+  if (!klant) throw new Fout(400, 'Kies een bestaande klant.');
+  const bestaande = (await lijst('facturen', `PartitionKey eq '${maand}'`))
+    .find((f) => f.klantId === klant.id && f.status === 'klaargezet');
+  if (bestaande) {
+    throw new Fout(409, 'Er staat al een factuur klaar voor ' + klant.naam + ' (' + maand + '). Rond die eerst af of annuleer ze.');
+  }
+  const open = (await regsVanMaand(maand)).filter((e) => e.klantId === klant.id && e.status === 'open' && e.factureerbaar);
+  if (!open.length) throw new Fout(400, 'Geen open factureerbare uren voor ' + klant.naam + ' in ' + maand + '.');
+
+  const id = crypto.randomUUID();
+  const r = regels.factuurRegels(open);
+  const totalen = regels.factuurTotalen(r);
+  const factuur = {
+    partitionKey: maand, rowKey: id, klantId: klant.id, klantNaam: klant.naam, titel: titelVoor(maand),
+    status: 'klaargezet', aangemaakt: new Date().toISOString(), billitReferentie: '',
+    registratieIds: JSON.stringify(open.map((e) => e.rowKey)), regels: JSON.stringify(r), ...totalen,
+  };
+  await tabel('facturen').createEntity(factuur);
+
+  // Elke registratie alleen omzetten als ze sinds het lezen niet veranderde (etag).
+  // Lukt een ervan niet, dan alles terugdraaien: geen uren op twee facturen.
+  const gedaan = [];
+  try {
+    for (const e of open) {
+      await tabel('registraties').updateEntity(
+        { partitionKey: maand, rowKey: e.rowKey, status: 'klaargezet', factuurId: id }, 'Merge', { etag: e.etag },
+      );
+      gedaan.push(e.rowKey);
+    }
+  } catch (fout) {
+    await zetRegistratiesTerug(maand, gedaan, { status: 'open', factuurId: '' });
+    await tabel('facturen').deleteEntity(maand, id);
+    if (fout.statusCode === 412 || fout.statusCode === 404) {
+      throw new Fout(409, 'Registraties werden intussen gewijzigd. Vernieuw de pagina en probeer opnieuw.');
+    }
+    throw fout;
+  }
+  return factuurDetail(maand, id, 201);
+}
+
+async function haalFactuur(maand, id) {
+  controleerMaand(maand);
+  try {
+    return factuurUit(await tabel('facturen').getEntity(maand, id));
+  } catch (e) {
+    if (e.statusCode === 404) throw new Fout(404, 'Factuur niet gevonden.');
+    throw e;
+  }
+}
+
+async function registratiesVan(f) {
+  const uit = [];
+  for (const id of f.registratieIds) {
+    const r = await haal('registraties', f.maand, id);
+    if (r) uit.push({ ...r, maand: f.maand });
+  }
+  return uit.sort((a, b) => (a.datum + a.van).localeCompare(b.datum + b.van));
+}
+
+async function factuurDetail(maand, id, status = 200) {
+  const f = await haalFactuur(maand, id);
+  const klant = await haal('klanten', 'klant', f.klantId);
+  const registraties = await registratiesVan(f);
+  return { status, jsonBody: { ...f, registraties, opdracht: opdrachtVoorClaude(f, klant) } };
+}
+
+async function factuurPdf(maand, id) {
+  const f = await haalFactuur(maand, id);
+  if (f.status === 'geannuleerd') throw new Fout(409, 'Deze factuur is geannuleerd.');
+  const klant = await haal('klanten', 'klant', f.klantId);
+  const registraties = await registratiesVan(f);
+  const pdf = maakBijlage({
+    titel: f.titel, klantNaam: f.klantNaam, klantBtw: klant && klant.btwNummer, afzender: AFZENDER(), registraties,
+  });
+  const bestandsnaam = ('Bijlage ' + f.klantNaam + ' ' + maand).normalize('NFD').replace(/[^A-Za-z0-9 _-]/g, '').trim().replace(/\s+/g, '_') + '.pdf';
+  return {
+    status: 200,
+    body: pdf,
+    headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="${bestandsnaam}"`, 'cache-control': 'no-store' },
+  };
+}
+
+async function markeerGefactureerd(maand, id, b) {
+  const f = await haalFactuur(maand, id);
+  const ref = tekst(b.billitReferentie, 'Billit-referentie', 60);
+  if (!ref) throw new Fout(400, 'Vul het factuurnummer of de referentie uit Billit in.');
+  if (f.status === 'gefactureerd') return factuurDetail(maand, id);
+  if (f.status !== 'klaargezet') throw new Fout(409, 'Alleen een klaargezette factuur kan op gefactureerd (status: ' + f.status + ').');
+  await zetRegistratiesTerug(maand, f.registratieIds, { status: 'gefactureerd', billitOrderId: ref });
+  await tabel('facturen').updateEntity({ partitionKey: maand, rowKey: id, status: 'gefactureerd', billitReferentie: ref, gefactureerdOp: new Date().toISOString() }, 'Merge', { etag: '*' });
+  return factuurDetail(maand, id);
+}
+
+async function annuleerFactuur(maand, id) {
+  const f = await haalFactuur(maand, id);
+  if (f.status !== 'klaargezet') throw new Fout(409, 'Alleen een klaargezette factuur kan geannuleerd worden (status: ' + f.status + ').');
+  await zetRegistratiesTerug(maand, f.registratieIds, { status: 'open', factuurId: '' });
+  await tabel('facturen').updateEntity({ partitionKey: maand, rowKey: id, status: 'geannuleerd' }, 'Merge', { etag: '*' });
+  return factuurDetail(maand, id);
+}
+
+// CSV-export (back-up): puntkomma en BOM, zodat Excel in het Nederlands het meteen goed opent.
+const CSV_KOLOMMEN = [
+  ['datum', 'Datum'], ['van', 'Van'], ['tot', 'Tot'], ['klantNaam', 'Klant'], ['werktypeNaam', 'Werktype'],
+  ['gewerkteMinuten', 'Gewerkte minuten'], ['afgerondeMinuten', 'Afgeronde minuten'], ['tarief', 'Tarief (EUR/u excl.)'],
+  ['bedrag', 'Bedrag (EUR excl.)'], ['factureerbaar', 'Factureerbaar'], ['status', 'Status'],
+  ['billitOrderId', 'Billit-referentie'], ['omschrijving', 'Omschrijving'], ['klantId', 'Klant-ID'], ['id', 'Registratie-ID'],
+];
+const csvVeld = (v) => {
+  const s = String(v ?? '');
+  const veilig = /^[=+\-@\t\r]/.test(s) ? "'" + s : s; // geen formules in Excel
+  return /[;"\n\r]/.test(veilig) ? '"' + veilig.replace(/"/g, '""') + '"' : veilig;
+};
+const komma = (cent) => (cent / 100).toFixed(2).replace('.', ',');
+
+async function exportCsv(maand) {
+  const alles = maand === 'alles';
+  if (!alles) controleerMaand(maand);
+  const ruw = alles ? await lijst('registraties') : await regsVanMaand(maand);
+  const rijen = ruw.map(strip).sort((a, b) => (a.datum + a.van).localeCompare(b.datum + b.van)).map((r) => ({
+    ...r,
+    tarief: komma(r.tariefCent),
+    bedrag: komma(regels.bedragCent(r.afgerondeMinuten, r.tariefCent)),
+    factureerbaar: r.factureerbaar ? 'ja' : 'nee',
+  }));
+  const csv = '﻿' + [CSV_KOLOMMEN.map((k) => k[1]), ...rijen.map((r) => CSV_KOLOMMEN.map(([v]) => r[v]))]
+    .map((rij) => rij.map(csvVeld).join(';')).join('\r\n') + '\r\n';
+  return {
+    status: 200,
+    body: csv,
+    headers: {
+      'content-type': 'text/csv; charset=utf-8',
+      'content-disposition': `attachment; filename="uren_${alles ? 'alles' : maand}.csv"`,
+      'cache-control': 'no-store',
+    },
+  };
+}
+
 // ---------- router ----------
 const BEWAAR = { klanten: bewaarKlant, werktypes: bewaarWerktype, omschrijvingen: bewaarOmschrijving };
 
@@ -202,6 +422,16 @@ async function behandel({ method, pad, query, body, headers }) {
     if (method === 'GET' && pad === 'registraties') return await registraties(query.maand);
     if (method === 'POST' && pad === 'registraties') return await nieuweRegistratie(body || {});
     if (method === 'DELETE' && delen[0] === 'registraties' && delen.length === 3) return await verwijderRegistratie(delen[1], delen[2]);
+    if (method === 'GET' && pad === 'facturatie') return await facturatie(query.maand, query.klantId);
+    if (method === 'POST' && pad === 'facturen') return await zetFactuurKlaar(body || {});
+    if (delen[0] === 'facturen' && delen.length >= 3) {
+      const [, maand, id, actie] = delen;
+      if (method === 'GET' && delen.length === 3) return await factuurDetail(maand, id);
+      if (method === 'GET' && actie === 'pdf' && delen.length === 4) return await factuurPdf(maand, id);
+      if (method === 'POST' && actie === 'gefactureerd' && delen.length === 4) return await markeerGefactureerd(maand, id, body || {});
+      if (method === 'POST' && actie === 'annuleer' && delen.length === 4) return await annuleerFactuur(maand, id);
+    }
+    if (method === 'GET' && pad === 'export') return await exportCsv(query.maand);
     return { status: 404, jsonBody: { fout: 'Onbekend adres.' } };
   } catch (e) {
     if (e instanceof Fout) return { status: e.status, jsonBody: { fout: e.message } };

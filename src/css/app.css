@@ -47,3 +47,22 @@ h2 small { color: var(--zacht); font-weight: 400; }
 .lijst button { font: inherit; font-size: .85rem; background: none; border: 1px solid var(--rand); color: var(--zacht);
   border-radius: 6px; padding: 4px 8px; flex: none; }
 .leeg { color: var(--zacht); }
+section.kaart { margin-top: 12px; }
+.tabel { width: 100%; border-collapse: collapse; font-size: .9rem; margin-bottom: 8px; }
+.tabel th, .tabel td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--rand); }
+.tabel th { color: var(--zacht); font-weight: 600; }
+.tabel td:nth-child(n+2), .tabel th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+details summary { cursor: pointer; color: var(--accent); font-weight: 600; margin: 6px 0; }
+.etiket { font-size: .75rem; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--rand); color: var(--zacht); flex: none; }
+.etiket.klaargezet { border-color: #b7791f; color: #b7791f; }
+.etiket.gefactureerd { border-color: var(--ok); color: var(--ok); }
+.lijst li.factuur { display: block; }
+.factuurkop { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.stappen { margin-top: 10px; display: grid; gap: 8px; }
+.stappen label { margin: 6px 0 0; }
+.stappen textarea { font-size: .85rem; font-family: ui-monospace, Menlo, Consolas, monospace; min-height: 0; }
+.knop.link { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.lijst .stappen .knop { width: 100%; min-height: 48px; border-radius: 10px; font-size: 1rem; font-weight: 700; padding: 0 12px;
+  background: var(--accent); color: var(--accent-tekst); border: 0; }
+.lijst .stappen .knop.tweede { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+.factuur > .knop.link { margin-top: 10px; }
