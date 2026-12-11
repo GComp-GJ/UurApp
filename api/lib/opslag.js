@@ -5,6 +5,8 @@ const TABELLEN = {
   werktypes: 'Werktypes',
   omschrijvingen: 'Omschrijvingen',
   registraties: 'Registraties',
+  facturen: 'Facturen',
+  runs: 'Runs',
 };
 
 const clients = {};

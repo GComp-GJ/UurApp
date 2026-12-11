@@ -1,0 +1,28 @@
+name: Maandrun facturen
+
+# Elke avond van dag 28 tot 31. De app zelf beslist of het de laatste dag van de maand is
+# (in Belgische tijd) en doet anders niets. Mislukt een factuur, dan faalt deze job en mailt GitHub je.
+on:
+  schedule:
+    - cron: '0 18 28-31 * *'   # 18:00 UTC = 19:00 (winter) / 20:00 (zomer) in Brussel
+
+permissions: {}
+
+jobs:
+  maandrun:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start de maandrun in de app
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          PLANNING_SLEUTEL: ${{ secrets.PLANNING_SLEUTEL }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$PLANNING_SLEUTEL" ]; then
+            echo "::error::Variabele APP_URL of secret PLANNING_SLEUTEL ontbreekt."; exit 1
+          fi
+          code=$(curl -sS -o antwoord.json -w '%{http_code}' --max-time 300 -X POST \
+            -H "x-planning-sleutel: $PLANNING_SLEUTEL" -H 'content-type: application/json' -d '{}' \
+            "$APP_URL/api/planning/maandrun")
+          cat antwoord.json; echo
+          { echo '### Maandrun'; echo '```json'; cat antwoord.json; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" != "200" ]; then echo "::error::Maandrun gaf HTTP $code"; exit 1; fi

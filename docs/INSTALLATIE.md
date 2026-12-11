@@ -46,3 +46,34 @@ Bij de eerste aanroep maakt de app de tabellen aan en vult de startgegevens in:
 4 werktypes (onsite 1 = € 50; onsite 2, kantoor remote, kantoor diverse = € 65, excl. btw)
 en de klanten Orange Immo en Orange Beheer met standaardtype onsite 1.
 Vul hun btw-nummer en adres in via **Beheer**.
+
+## Billit-API en maandrun (fase 2)
+
+**Eerst in Billit:** Instellingen > Algemeen > Geavanceerd: zet **"Facturen automatisch naar de klant versturen"** uit.
+Staat die aan, dan verstuurt Billit elke dag om 9 uur alle nog niet verstuurde facturen, ook de concepten uit de app.
+
+**Sleutel aanvragen:** vraag Billit Support om een API-sleutel, eerst voor de sandbox (https://my.sandbox.billit.be).
+De PartyID van je bedrijf zie je in Billit. Sandbox en productie hebben elk een eigen sleutel en PartyID.
+
+**In Azure** (Static Web App > Settings > Environment variables / Application settings), nooit in Git of in een chat:
+
+| Naam | Waarde |
+|---|---|
+| `BILLIT_API_KEY` | sleutel uit Billit |
+| `BILLIT_PARTY_ID` | PartyID van G-Comp |
+| `BILLIT_API_URL` | leeg laten = sandbox. Pas na een goede test: `https://api.billit.be` |
+| `BILLIT_BETAALTERMIJN_DAGEN` | optioneel, standaard `30` |
+| `PLANNING_SLEUTEL` | lange willekeurige tekst (minstens 32 tekens), zelfde als het GitHub-secret hieronder |
+
+Een `PLANNING_SLEUTEL` maak je bijvoorbeeld in PowerShell:
+`-join ((48..57)+(65..90)+(97..122) | Get-Random -Count 48 | ForEach-Object {[char]$_})`
+
+**In GitHub** (repo > Settings > Secrets and variables > Actions):
+- secret `PLANNING_SLEUTEL`: dezelfde waarde als in Azure;
+- variable `APP_URL`: `https://brave-bay-0649cda03.8.azurestaticapps.net` (zonder `/` op het einde).
+
+**Hoe de run werkt:** de workflow "Maandrun facturen" draait elke avond van dag 28 tot 31 om 18:00 UTC.
+De app kijkt zelf of het in Brussel de laatste dag van de maand is en maakt dan voor elke klant met open
+factureerbare uren een concept in Billit, met de pdf als bijlage en die dag als factuurdatum.
+Mislukt er iets, dan faalt de workflow en krijg je een mail van GitHub; op de pagina Facturen zie je per run wat lukte.
+Een manuele run start je op de pagina Facturen. Een run opnieuw doen is veilig: wat al in Billit staat, wordt niet opnieuw gemaakt.

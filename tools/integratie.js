@@ -1,5 +1,6 @@
 // Integratietest: API-handlers tegen Azurite. Gebruik: npm run test:integratie
 const assert = require('node:assert/strict');
+const http = require('node:http');
 const { startAzurite } = require('./azurite');
 
 const principal = (rollen) => ({
@@ -103,6 +104,213 @@ const EIGENAAR = principal(['eigenaar']);
     r = await roep('GET', 'registraties', { query: { maand: '2026-12' } });
     assert.equal(r.jsonBody.length, 1);
     stap('open registratie verwijderen');
+
+    // ---------- fase 2: facturatie ----------
+    const nieuw = (body) => roep('POST', 'registraties', { body: { klantId: 'orange-immo', werktypeId: 'onsite-1', datum: '2026-12-04', ...body } });
+    await roep('POST', 'werktypes', { body: { id: 'onsite-1', naam: 'Werkuren onsite 1', tarief: '50', actief: true } });
+    assert.equal((await nieuw({ van: '09:00', tot: '10:01', omschrijving: 'Printer (toner) vervangen' })).status, 201); // 75 min
+    assert.equal((await nieuw({ datum: '2026-12-02', van: '12:00', tot: '14:00', omschrijving: 'Probleem printer' })).status, 201); // 120 min
+    assert.equal((await nieuw({ werktypeId: 'kantoor-remote', van: '15:00', tot: '15:20', omschrijving: 'Mailbox; "gedeeld" ingesteld' })).status, 201); // 30 min
+    assert.equal((await roep('POST', 'registraties', { body: { klantId: 'orange-beheer', werktypeId: 'onsite-1', datum: '2026-12-04', van: '08:00', tot: '09:00', omschrijving: 'Andere klant' } })).status, 201);
+
+    r = await roep('GET', 'facturatie', { query: { maand: '2026-12' } });
+    assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+    assert.equal(r.jsonBody.titel, 'Werkuren december 2026');
+    const oiOverz = r.jsonBody.klanten.find((k) => k.klantId === 'orange-immo');
+    assert.deepEqual(oiOverz.regels.map((x) => [x.werktypeNaam, x.tariefCent, x.minuten]), [
+      ['Werkuren kantoor remote', 6500, 30], ['Werkuren onsite 1', 5000, 195],
+    ]);
+    assert.equal(oiOverz.totalen.exclCent, 3250 + 16250);
+    assert.equal(oiOverz.nietFactureerbaar, 1);
+    assert.equal(oiOverz.billitPartyId, '59864901');
+    stap('maandoverzicht: regels per werktype, niet-factureerbaar apart geteld');
+
+    r = await roep('POST', 'facturen', { body: { maand: '2026-12', klantId: 'orange-immo' } });
+    assert.equal(r.status, 201, JSON.stringify(r.jsonBody));
+    const factuur = r.jsonBody;
+    assert.equal(factuur.status, 'klaargezet'); assert.equal(factuur.registraties.length, 3);
+    assert.ok(factuur.registraties.every((x) => x.status === 'klaargezet' && x.factuurId === factuur.id));
+    assert.match(factuur.opdracht, /Orange Immo \(Billit-ID 59864901, btw BE0880817012\)/);
+    assert.match(factuur.opdracht, /Werkuren onsite 1: 3,25 uur x € 50,00/);
+    assert.match(factuur.opdracht, /Werkuren kantoor remote: 0,5 uur x € 65,00/);
+    assert.match(factuur.opdracht, /Niet versturen/);
+    stap('factuur klaarzetten: 3 registraties klaargezet, opdracht voor Billit-connector klopt');
+
+    r = await roep('POST', 'facturen', { body: { maand: '2026-12', klantId: 'orange-immo' } });
+    assert.equal(r.status, 409); assert.match(r.jsonBody.fout, /al een factuur klaar/);
+    r = await roep('GET', 'facturatie', { query: { maand: '2026-12', klantId: 'orange-immo' } });
+    assert.equal(r.jsonBody.klanten[0].openFactureerbaar, 0);
+    assert.equal(r.jsonBody.klanten[0].registraties.length, 4);
+    stap('dubbel factureren: tweede keer klaarzetten geweigerd, uren niet meer open');
+
+    r = await roep('DELETE', `registraties/2026-12/${factuur.registraties[0].id}`);
+    assert.equal(r.status, 409);
+    stap('klaargezette registratie kan niet gewist worden');
+
+    r = await roep('GET', `facturen/2026-12/${factuur.id}/pdf`);
+    assert.equal(r.status, 200); assert.equal(r.headers['content-type'], 'application/pdf');
+    assert.equal(r.body.subarray(0, 5).toString(), '%PDF-');
+    assert.match(r.headers['content-disposition'], /Bijlage_Orange_Immo_2026-12\.pdf/);
+    stap('pdf-bijlage wordt gemaakt');
+
+    r = await roep('POST', `facturen/2026-12/${factuur.id}/annuleer`, { body: {} });
+    assert.equal(r.status, 200); assert.equal(r.jsonBody.status, 'geannuleerd');
+    assert.ok(r.jsonBody.registraties.every((x) => x.status === 'open'));
+    stap('annuleren zet de uren weer open');
+
+    r = await roep('POST', 'facturen', { body: { maand: '2026-12', klantId: 'orange-immo' } });
+    assert.equal(r.status, 201);
+    const tweede = r.jsonBody;
+    r = await roep('POST', `facturen/2026-12/${tweede.id}/gefactureerd`, { body: { billitReferentie: '' } });
+    assert.equal(r.status, 400);
+    r = await roep('POST', `facturen/2026-12/${tweede.id}/gefactureerd`, { body: { billitReferentie: 'VF-2026-001' } });
+    assert.equal(r.status, 200); assert.equal(r.jsonBody.status, 'gefactureerd');
+    assert.ok(r.jsonBody.registraties.every((x) => x.status === 'gefactureerd' && x.billitOrderId === 'VF-2026-001'));
+    r = await roep('POST', `facturen/2026-12/${tweede.id}/annuleer`, { body: {} });
+    assert.equal(r.status, 409);
+    r = await roep('POST', 'facturen', { body: { maand: '2026-12', klantId: 'orange-immo' } });
+    assert.equal(r.status, 400); assert.match(r.jsonBody.fout, /Geen open factureerbare uren/);
+    stap('gefactureerd met Billit-referentie; daarna geen annuleren en geen nieuwe factuur voor dezelfde uren');
+
+    assert.equal((await nieuw({ datum: '2026-12-10', van: '10:00', tot: '10:10', omschrijving: 'Nagekomen' })).status, 201);
+    r = await roep('GET', 'facturatie', { query: { maand: '2026-12', klantId: 'orange-immo' } });
+    assert.equal(r.jsonBody.klanten[0].openFactureerbaar, 1);
+    assert.equal(r.jsonBody.facturen.filter((f) => f.status === 'gefactureerd').length, 1);
+    stap('nagekomen uren na facturatie staan apart open');
+
+    r = await roep('GET', 'export', { query: { maand: '2026-12' } });
+    assert.equal(r.status, 200); assert.match(r.headers['content-type'], /text\/csv/);
+    const lijnen = r.body.replace(/^\ufeff/, '').trim().split('\r\n');
+    assert.equal(lijnen.length, 1 + 6);
+    assert.ok(lijnen[0].startsWith('Datum;Van;Tot;Klant;Werktype'));
+    assert.ok(lijnen.some((l) => l.includes('"Mailbox; ""gedeeld"" ingesteld"')));
+    assert.ok(lijnen.some((l) => l.includes(';62,50;ja;gefactureerd;VF-2026-001;')));
+    r = await roep('GET', 'export', { query: { maand: 'alles' } });
+    assert.equal(r.status, 200);
+    r = await roep('GET', 'export', { query: { maand: '2026-13' } });
+    assert.equal(r.status, 400);
+    stap('csv-export per maand en alles');
+
+    r = await roep('GET', 'facturatie', { query: { maand: '2026-12' }, headers: principal([]) });
+    assert.equal(r.status, 403);
+    r = await roep('GET', `facturen/2026-12/${tweede.id}/pdf`, { headers: {} });
+    assert.equal(r.status, 403);
+    stap('facturatie, pdf en export alleen met rol eigenaar');
+
+    // ---------- Billit-API (nep-Billit lokaal) en maandrun ----------
+    const billitAanvragen = [];
+    let billitModus = 'ok';
+    let volgendId = 1000;
+    const nep = http.createServer(async (req, res) => {
+      let ruw = ''; for await (const c of req) ruw += c;
+      billitAanvragen.push({ url: req.url, method: req.method, headers: req.headers, body: ruw ? JSON.parse(ruw) : null });
+      if (billitModus === 'ok') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(String(++volgendId)); }
+      if (billitModus === 'fout') { res.writeHead(400, { 'content-type': 'application/json' }); return res.end('{"errors":[{"Code":"InvalidVAT","Description":"Btw-nummer ongeldig"}]}'); }
+      if (billitModus === 'bestaat') { res.writeHead(409); return res.end('Idempotent token already exists'); }
+      res.writeHead(503); res.end('down');
+    });
+    await new Promise((ok) => nep.listen(10041, '127.0.0.1', ok));
+    try {
+      r = await roep('POST', 'facturatie/run', { body: { maand: '2026-12' } });
+      assert.equal(r.status, 503); assert.match(r.jsonBody.fout, /niet ingesteld/);
+      r = await roep('GET', 'facturatie', { query: { maand: '2026-12' } });
+      assert.deepEqual(r.jsonBody.billit, { ingesteld: false });
+      stap('zonder Billit-sleutel: duidelijke melding, geen run');
+
+      process.env.BILLIT_API_KEY = 'testsleutel'; process.env.BILLIT_PARTY_ID = '424242';
+      process.env.BILLIT_API_URL = 'http://127.0.0.1:10041';
+      // Open uren klaarzetten en via de API naar Billit
+      await roep('POST', 'registraties', { body: { klantId: 'orange-immo', werktypeId: 'kantoor-remote', datum: '2026-12-11', van: '13:00', tot: '14:00', omschrijving: 'Extra' } });
+      r = await roep('POST', 'facturen', { body: { maand: '2026-12', klantId: 'orange-immo' } });
+      const f3 = r.jsonBody;
+      billitModus = 'fout';
+      r = await roep('POST', `facturen/2026-12/${f3.id}/billit`, { body: {} });
+      assert.equal(r.status, 502); assert.match(r.jsonBody.fout, /Btw-nummer ongeldig/);
+      r = await roep('GET', `facturen/2026-12/${f3.id}`);
+      assert.equal(r.jsonBody.status, 'klaargezet'); assert.match(r.jsonBody.laatsteFout, /Btw-nummer ongeldig/);
+      stap('Billit weigert: factuur blijft klaargezet met de foutmelding');
+
+      billitModus = 'ok';
+      r = await roep('POST', `facturen/2026-12/${f3.id}/billit`, { body: {} });
+      assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+      assert.equal(r.jsonBody.status, 'inBillit'); assert.equal(r.jsonBody.billitOrderId, '1001'); assert.equal(r.jsonBody.billitOmgeving, 'productie');
+      assert.ok(r.jsonBody.registraties.every((x) => x.status === 'gefactureerd' && x.billitOrderId === '1001'));
+      const aanvraag = billitAanvragen.at(-1);
+      assert.equal(aanvraag.method, 'POST'); assert.equal(aanvraag.url, '/v1/orders');
+      assert.equal(aanvraag.headers.apikey, 'testsleutel'); assert.equal(aanvraag.headers.partyid, '424242');
+      assert.equal(aanvraag.headers['idempotency-key'], f3.id.replace(/-/g, ''));
+      assert.equal(billitAanvragen.at(-2).headers['idempotency-key'], aanvraag.headers['idempotency-key']);
+      assert.equal(aanvraag.body.Customer.VATNumber, 'BE0880817012');
+      assert.deepEqual(aanvraag.body.OrderLines, [
+        { Quantity: 1, UnitPriceExcl: 65, Description: 'Werkuren kantoor remote', VATPercentage: 21 },
+        { Quantity: 0.25, UnitPriceExcl: 50, Description: 'Werkuren onsite 1', VATPercentage: 21 },
+      ]);
+      assert.equal(aanvraag.body.Attachments.length, 1);
+      assert.equal(Buffer.from(aanvraag.body.Attachments[0].FileContent, 'base64').subarray(0, 5).toString(), '%PDF-');
+      stap('concept in Billit met pdf-bijlage, juiste headers en dezelfde idempotentiesleutel bij herhaling');
+
+      r = await roep('POST', `facturen/2026-12/${f3.id}/billit`, { body: {} });
+      assert.equal(r.status, 409);
+      assert.equal(billitAanvragen.length, 2);
+      stap('tweede keer naar Billit sturen wordt geweigerd zonder aanvraag');
+
+      r = await roep('POST', `facturen/2026-12/${f3.id}/annuleer`, { body: {} });
+      assert.equal(r.status, 200); assert.ok(r.jsonBody.registraties.every((x) => x.status === 'open' && !x.billitOrderId));
+      stap('annuleren na Billit zet de uren weer open');
+
+      // Manuele run: Orange Immo (open) en Orange Beheer (open) -> 2 concepten
+      const voor = billitAanvragen.length;
+      r = await roep('POST', 'facturatie/run', { body: { maand: '2026-12' } });
+      assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+      assert.equal(r.jsonBody.aantalOk, 2); assert.equal(r.jsonBody.aantalFout, 0);
+      assert.equal(billitAanvragen.length, voor + 2);
+      r = await roep('POST', 'facturatie/run', { body: { maand: '2026-12' } });
+      assert.equal(r.jsonBody.resultaat.length, 0); assert.equal(billitAanvragen.length, voor + 2);
+      r = await roep('GET', 'facturatie', { query: { maand: '2026-12' } });
+      assert.equal(r.jsonBody.runs.length, 2); assert.equal(r.jsonBody.runs[1].aantalOk, 2);
+      stap('manuele run: concept per klant, tweede run doet niets, runs worden bewaard');
+
+      // 409 van Billit -> nakijken
+      await roep('POST', 'registraties', { body: { klantId: 'orange-immo', werktypeId: 'onsite-1', datum: '2026-12-12', van: '09:00', tot: '09:30', omschrijving: 'x' } });
+      billitModus = 'bestaat';
+      r = await roep('POST', 'facturatie/run', { body: { maand: '2026-12' } });
+      assert.equal(r.jsonBody.aantalFout, 1); assert.match(r.jsonBody.resultaat[0].fout, /al bestaat/);
+      const fNak = (await roep('GET', 'facturatie', { query: { maand: '2026-12' } })).jsonBody.facturen.find((x) => x.status === 'controleren');
+      assert.ok(fNak);
+      r = await roep('POST', `facturen/2026-12/${fNak.id}/gefactureerd`, { body: { billitReferentie: 'VF-2026-009' } });
+      assert.equal(r.jsonBody.status, 'gefactureerd');
+      stap('Billit meldt "bestaat al": factuur op nakijken, daarna manueel afgerond');
+
+      // Geplande run: alleen met sleutel, alleen op de laatste dag
+      process.env.PLANNING_SLEUTEL = 'p'.repeat(40);
+      const sleutel = { 'x-planning-sleutel': 'p'.repeat(40) };
+      r = await roep('POST', 'planning/maandrun', { headers: {} });
+      assert.equal(r.status, 403);
+      r = await roep('POST', 'planning/maandrun', { headers: { 'x-planning-sleutel': 'p'.repeat(39) + 'q' } });
+      assert.equal(r.status, 403);
+      r = await roep('GET', 'planning/maandrun', { headers: sleutel });
+      assert.equal(r.status, 403);
+      r = await roep('GET', 'stamdata', { headers: sleutel });
+      assert.equal(r.status, 403);
+      stap('planningsroute: zonder of met foute sleutel 403; sleutel geeft geen toegang tot de rest');
+
+      billitModus = 'ok';
+      await roep('POST', 'registraties', { body: { klantId: 'orange-beheer', werktypeId: 'onsite-1', datum: '2026-12-20', van: '09:00', tot: '09:30', omschrijving: 'y' } });
+      const n = billitAanvragen.length;
+      r = await behandel({ method: 'POST', pad: 'planning/maandrun', headers: sleutel, query: {}, nu: new Date('2026-12-30T17:00:00Z') });
+      assert.equal(r.status, 200); assert.equal(r.jsonBody.overgeslagen, true); assert.equal(billitAanvragen.length, n);
+      r = await behandel({ method: 'POST', pad: 'planning/maandrun', headers: sleutel, query: {}, nu: new Date('2026-12-31T18:00:00Z') });
+      assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+      assert.equal(r.jsonBody.bron, 'gepland'); assert.equal(r.jsonBody.factuurdatum, '2026-12-31'); assert.equal(r.jsonBody.aantalOk, 1);
+      assert.equal(billitAanvragen.at(-1).body.OrderDate, '2026-12-31');
+      // 31/12 23:30 UTC is in Brussel al 1 januari: dan geen run
+      r = await behandel({ method: 'POST', pad: 'planning/maandrun', headers: sleutel, query: {}, nu: new Date('2026-12-31T23:30:00Z') });
+      assert.equal(r.jsonBody.overgeslagen, true);
+      stap('geplande run: niets op 30/12, wel op 31/12 (Belgische tijd), factuurdatum = laatste dag');
+    } finally {
+      nep.close();
+      for (const k of ['BILLIT_API_KEY', 'BILLIT_PARTY_ID', 'BILLIT_API_URL', 'PLANNING_SLEUTEL']) delete process.env[k];
+    }
 
     console.log(`\n${stappen} integratiestappen geslaagd`);
   } finally {

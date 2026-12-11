@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f3d5e">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/app.css">
+  <title>Uren · Facturen</title>
+</head>
+<body>
+  <header class="balk">
+    <h1>Facturen</h1>
+    <nav><a href="/">Invoer</a> <a href="/beheer.html">Beheer</a></nav>
+  </header>
+  <main>
+    <div id="melding" class="melding" role="alert" hidden></div>
+
+    <form id="fMaand" class="kaart">
+      <label>Maand <input id="maand" type="month" required></label>
+      <p id="billitStatus" class="voorbeeld"></p>
+      <button id="run" type="button" class="knop">Run: alle klanten van deze maand naar Billit</button>
+      <p class="voorbeeld">De run gebeurt ook automatisch op de laatste dag van de maand. Billit verstuurt niets: je kijkt elke factuur na en verstuurt ze zelf in Billit.</p>
+      <details id="runsBlok" hidden>
+        <summary>Runs van deze maand</summary>
+        <ul id="lRuns" class="lijst" style="margin-top:8px"></ul>
+      </details>
+    </form>
+
+    <h2>Te factureren <small id="maandlabel"></small></h2>
+    <ul id="lKlanten" class="lijst"></ul>
+
+    <section id="detail" class="kaart" hidden>
+      <h2 id="dTitel" style="margin-top:0"></h2>
+      <table class="tabel" id="dRegels"></table>
+      <p id="dTotaal" class="voorbeeld"></p>
+      <details>
+        <summary>Registraties</summary>
+        <ul id="dRegs" class="lijst" style="margin-top:8px"></ul>
+      </details>
+      <button id="klaarzetten" type="button" class="knop" style="margin-top:12px">Factuur klaarzetten</button>
+    </section>
+
+    <h2>Facturen deze maand</h2>
+    <ul id="lFacturen" class="lijst"></ul>
+
+    <h2>Export</h2>
+    <div class="rij2">
+      <a id="csvMaand" class="knop tweede link" href="#">CSV deze maand</a>
+      <a class="knop tweede link" href="/api/export?maand=alles">CSV alles</a>
+    </div>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/facturen.js"></script>
+</body>
+</html>
