@@ -5,6 +5,7 @@
     { "route": "/manifest.webmanifest", "allowedRoles": ["anonymous"] },
     { "route": "/icons/*", "allowedRoles": ["anonymous"] },
     { "route": "/geen-toegang.html", "allowedRoles": ["authenticated"] },
+    { "route": "/api/planning/maandrun", "methods": ["POST"], "allowedRoles": ["anonymous"] },
     { "route": "/api/*", "allowedRoles": ["eigenaar"] },
     { "route": "/*", "allowedRoles": ["eigenaar"] }
   ],

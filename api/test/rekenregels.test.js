@@ -70,3 +70,25 @@ test('registratie: niet factureren, validatie', () => {
   assert.throws(() => r.maakRegistratie({ klant, werktype, invoer: { ...ok, datum: '2026-02-30' } }), /datum/i);
   assert.throws(() => r.maakRegistratie({ klant: { ...klant, actief: false }, werktype, invoer: ok }), /klant/i);
 });
+
+test('factuurregels: per werktype en tarief, niet-factureerbaar telt niet mee', () => {
+  const reg = (werktypeNaam, tariefCent, afgerondeMinuten, factureerbaar = true) => ({ werktypeNaam, tariefCent, afgerondeMinuten, factureerbaar });
+  const regels = r.factuurRegels([
+    reg('Werkuren onsite 1', 5000, 75),
+    reg('Werkuren onsite 1', 5000, 15),
+    reg('Werkuren onsite 1', 5500, 30),         // tarief intussen gewijzigd: eigen regel
+    reg('Werkuren kantoor remote', 6500, 45),
+    reg('Werkuren kantoor remote', 6500, 60, false), // niet factureren
+  ]);
+  assert.deepEqual(regels.map((x) => [x.werktypeNaam, x.tariefCent, x.minuten, x.uren, x.bedragCent, x.aantal]), [
+    ['Werkuren kantoor remote', 6500, 45, 0.75, 4875, 1],
+    ['Werkuren onsite 1', 5000, 90, 1.5, 7500, 2],
+    ['Werkuren onsite 1', 5500, 30, 0.5, 2750, 1],
+  ]);
+});
+
+test('factuurtotalen met 21% btw', () => {
+  const t = r.factuurTotalen([{ bedragCent: 10000 }, { bedragCent: 4875 }]);
+  assert.deepEqual(t, { exclCent: 14875, btwCent: 3124, inclCent: 17999 });
+  assert.deepEqual(r.factuurTotalen([]), { exclCent: 0, btwCent: 0, inclCent: 0 });
+});

@@ -81,5 +81,32 @@
     };
   }
 
-  return { rondAf, minutenTussen, tariefVan, bedragCent, voorgesteldWerktype, controleerDatum, maakRegistratie };
+  // Factuuropbouw (bouwplan deel 5): een regel per werktype en tarief, alleen factureerbare uren.
+  // Aantal = som van de per registratie afgeronde minuten / 60.
+  function factuurRegels(registraties) {
+    const groepen = new Map();
+    for (const r of registraties) {
+      if (!r.factureerbaar) continue;
+      const sleutel = r.werktypeNaam + '|' + r.tariefCent;
+      const g = groepen.get(sleutel) || { werktypeNaam: r.werktypeNaam, tariefCent: r.tariefCent, minuten: 0, aantal: 0 };
+      g.minuten += r.afgerondeMinuten;
+      g.aantal += 1;
+      groepen.set(sleutel, g);
+    }
+    return [...groepen.values()]
+      .map((g) => ({ ...g, uren: g.minuten / 60, bedragCent: bedragCent(g.minuten, g.tariefCent) }))
+      .sort((a, b) => a.werktypeNaam.localeCompare(b.werktypeNaam, 'nl') || a.tariefCent - b.tariefCent);
+  }
+
+  function factuurTotalen(regels, btwProcent) {
+    const pct = btwProcent == null ? 21 : btwProcent;
+    const exclCent = regels.reduce((t, r) => t + r.bedragCent, 0);
+    const btwCent = Math.round((exclCent * pct) / 100);
+    return { exclCent, btwCent, inclCent: exclCent + btwCent };
+  }
+
+  return {
+    rondAf, minutenTussen, tariefVan, bedragCent, voorgesteldWerktype, controleerDatum, maakRegistratie,
+    factuurRegels, factuurTotalen,
+  };
 });

@@ -24,6 +24,7 @@ const PRINCIPAL = Buffer.from(JSON.stringify({ identityProvider: 'aad', userId: 
           try { body = JSON.parse(ruw); } catch { res.writeHead(400, { 'content-type': 'application/json' }); return res.end('{"fout":"Ongeldige JSON."}'); }
         }
         const r = await behandel({ method: req.method, pad: url.pathname.slice(5), query: Object.fromEntries(url.searchParams), body, headers: { 'x-ms-client-principal': PRINCIPAL } });
+        if (r.body !== undefined) { res.writeHead(r.status, r.headers || {}); return res.end(r.body); }
         res.writeHead(r.status, r.jsonBody !== undefined ? { 'content-type': 'application/json' } : {});
         return res.end(r.jsonBody !== undefined ? JSON.stringify(r.jsonBody) : undefined);
       }
