@@ -13,18 +13,41 @@
   let overzicht = null;
   let gekozenKlant = '';
 
-  function vorigeMaand() {
-    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
-    return d.toLocaleDateString('sv-SE').slice(0, 7);
+  const isAlles = () => $('maand').value === 'alles';
+
+  // Gewone keuzelijst (werkt in elke browser): deze maand en 12 maanden terug, plus "alle maanden".
+  function vulMaanden() {
+    const opties = [];
+    const d = new Date(); d.setDate(1);
+    for (let i = 0; i <= 12; i++) {
+      const waarde = d.toLocaleDateString('sv-SE').slice(0, 7);
+      const tekst = d.toLocaleDateString('nl-BE', { month: 'long', year: 'numeric' });
+      const o = el('option', tekst); o.value = waarde; opties.push(o);
+      d.setMonth(d.getMonth() - 1);
+    }
+    const alle = el('option', 'Alle maanden'); alle.value = 'alles';
+    $('maand').replaceChildren(...opties, alle);
+    $('maand').value = opties[0].value;
+  }
+
+  async function vulKlanten() {
+    const stam = await Api.get('stamdata');
+    const sel = $('klantKeuze');
+    const alle = el('option', 'Alle klanten'); alle.value = '';
+    sel.replaceChildren(alle, ...stam.klanten.map((k) => { const o = el('option', k.naam + (k.actief ? '' : ' (inactief)')); o.value = k.id; return o; }));
   }
 
   function leeg(ul, tekst) { ul.replaceChildren(el('li', tekst, 'leeg')); }
 
   function toonKlanten() {
     const ul = $('lKlanten');
-    $('maandlabel').textContent = overzicht.titel.replace('Werkuren ', '');
-    const rijen = overzicht.klanten.filter((k) => k.openFactureerbaar || k.klaargezet || k.gefactureerd || k.nietFactureerbaar);
-    if (!rijen.length) return leeg(ul, 'Geen uren in deze maand.');
+    $('maandlabel').textContent = isAlles() ? 'alle maanden' : overzicht.titel.replace('Werkuren ', '');
+    const t = overzicht.totaal;
+    $('totaal').textContent = t && t.minuten
+      ? 'Totaal: ' + uren(t.minuten / 60) + ' · ' + Api.euro(t.exclCent) + ' excl. btw (' + Api.euro(t.inclCent) + ' incl.) bij ' + t.klanten + (t.klanten === 1 ? ' klant' : ' klanten')
+      : 'Niets openstaand.';
+    const rijen = overzicht.klanten.filter((k) => k.openFactureerbaar || (!isAlles() && (k.klaargezet || k.gefactureerd || k.nietFactureerbaar)));
+    if (!rijen.length) return leeg(ul, isAlles() ? 'Geen openstaande uren.' : 'Geen uren in deze maand.');
     ul.replaceChildren(...rijen.map((k) => {
       const li = el('li');
       const links = el('div');
@@ -36,7 +59,7 @@
       if (k.nietFactureerbaar) delen.push(k.nietFactureerbaar + ' gratis');
       if (!k.billitPartyId) delen.push('geen Billit-ID');
       links.append(titel, el('div', delen.join(' · '), 'meta'));
-      li.append(links, knop('Bekijk', () => kiesKlant(k.klantId)));
+      li.append(links, knop('Bekijk', () => { $('klantKeuze').value = k.klantId; kiesKlant(k.klantId); }));
       return li;
     }));
   }
@@ -45,7 +68,8 @@
     gekozenKlant = klantId;
     try {
       const d = await Api.get('facturatie?maand=' + $('maand').value + '&klantId=' + encodeURIComponent(klantId));
-      toonDetail(d.klanten[0]);
+      toonDetail(d.klanten[0] || { klantNaam: $('klantKeuze').selectedOptions[0].textContent, regels: [], registraties: [], totalen: {}, openFactureerbaar: 0 });
+      $('detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) { Api.toonFout(melding, e); }
   }
 
@@ -68,13 +92,14 @@
     $('dRegs').replaceChildren(...k.registraties.map((r) => {
       const li = el('li');
       const links = el('div');
-      const t = el('div', datumKort(r.datum) + ' ' + r.van + '–' + r.tot + ' · ' + Api.duur(r.afgerondeMinuten));
+      const datum = isAlles() ? new Date(r.datum + 'T00:00').toLocaleDateString('nl-BE') : datumKort(r.datum);
+      const t = el('div', datum + ' ' + r.van + '–' + r.tot + ' · ' + Api.duur(r.afgerondeMinuten));
       if (!r.factureerbaar) t.append(el('span', 'gratis', 'gratis'));
       links.append(t, el('div', r.werktypeNaam + ' · ' + r.omschrijving, 'meta'));
       li.append(links, el('span', STATUS[r.status] || r.status, 'etiket ' + r.status));
       return li;
     }));
-    $('klaarzetten').hidden = !k.openFactureerbaar;
+    $('klaarzetten').hidden = !k.openFactureerbaar || isAlles();
   }
 
   function toonFacturen() {
@@ -172,9 +197,12 @@
   async function laad() {
     const maand = $('maand').value;
     $('csvMaand').href = '/api/export?maand=' + maand;
+    $('csvMaand').textContent = isAlles() ? 'CSV alle maanden' : 'CSV deze maand';
+    $('csvAlles').hidden = isAlles();
     overzicht = await Api.get('facturatie?maand=' + maand);
     toonKlanten();
-    toonFacturen();
+    $('factuurBlok').hidden = isAlles();
+    if (!isAlles()) toonFacturen();
     toonBillit();
     if (gekozenKlant) await kiesKlant(gekozenKlant); else toonDetail(null);
   }
@@ -184,7 +212,7 @@
     $('billitStatus').textContent = b.ingesteld
       ? 'Billit-API: ' + (b.sandbox ? 'sandbox (testomgeving)' : 'productie') + '.'
       : 'Billit-API is nog niet ingesteld: gebruik de stappen via Claude.';
-    $('run').hidden = !b.ingesteld;
+    $('run').hidden = !b.ingesteld || isAlles();
     const runs = overzicht.runs || [];
     $('runsBlok').hidden = !runs.length;
     $('lRuns').replaceChildren(...runs.map((r) => {
@@ -222,9 +250,13 @@
     } catch (e) { Api.toonFout(melding, e); melding.scrollIntoView({ behavior: 'smooth' }); }
     finally { b.disabled = false; }
   });
-  $('maand').addEventListener('change', () => { gekozenKlant = ''; laad().catch((e) => Api.toonFout(melding, e)); });
+  $('maand').addEventListener('change', () => { laad().catch((e) => Api.toonFout(melding, e)); });
+  $('klantKeuze').addEventListener('change', () => {
+    gekozenKlant = $('klantKeuze').value;
+    if (gekozenKlant) kiesKlant(gekozenKlant); else toonDetail(null);
+  });
   $('fMaand').addEventListener('submit', (ev) => ev.preventDefault());
 
-  $('maand').value = vorigeMaand();
-  laad().catch((e) => Api.toonFout(melding, e));
+  vulMaanden();
+  Promise.all([vulKlanten(), laad()]).catch((e) => Api.toonFout(melding, e));
 })();

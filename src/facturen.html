@@ -19,7 +19,10 @@
     <div id="melding" class="melding" role="alert" hidden></div>
 
     <form id="fMaand" class="kaart">
-      <label>Maand <input id="maand" type="month" required></label>
+      <div class="rij2">
+        <label>Maand <select id="maand"></select></label>
+        <label>Klant <select id="klantKeuze"><option value="">Alle klanten</option></select></label>
+      </div>
       <p id="billitStatus" class="voorbeeld"></p>
       <button id="run" type="button" class="knop">Run: alle klanten van deze maand naar Billit</button>
       <p class="voorbeeld">De run gebeurt ook automatisch op de laatste dag van de maand. Billit verstuurt niets: je kijkt elke factuur na en verstuurt ze zelf in Billit.</p>
@@ -29,7 +32,8 @@
       </details>
     </form>
 
-    <h2>Te factureren <small id="maandlabel"></small></h2>
+    <h2>Openstaand <small id="maandlabel"></small></h2>
+    <p id="totaal" class="totaal"></p>
     <ul id="lKlanten" class="lijst"></ul>
 
     <section id="detail" class="kaart" hidden>
@@ -43,13 +47,15 @@
       <button id="klaarzetten" type="button" class="knop" style="margin-top:12px">Factuur klaarzetten</button>
     </section>
 
-    <h2>Facturen deze maand</h2>
-    <ul id="lFacturen" class="lijst"></ul>
+    <div id="factuurBlok">
+      <h2>Facturen deze maand</h2>
+      <ul id="lFacturen" class="lijst"></ul>
+    </div>
 
     <h2>Export</h2>
     <div class="rij2">
       <a id="csvMaand" class="knop tweede link" href="#">CSV deze maand</a>
-      <a class="knop tweede link" href="/api/export?maand=alles">CSV alles</a>
+      <a id="csvAlles" class="knop tweede link" href="/api/export?maand=alles">CSV alles</a>
     </div>
   </main>
   <script src="/js/api.js"></script>

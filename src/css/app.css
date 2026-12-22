@@ -70,3 +70,5 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; margi
 .etiket.controleren { border-color: var(--fout); color: var(--fout); }
 .lijst li.factuur .melding { margin: 8px 0 0; font-size: .85rem; }
 #fMaand .knop { margin-bottom: 4px; }
+.totaal { font-weight: 600; margin: 0 0 10px; }
+.knop.link[hidden] { display: none; }

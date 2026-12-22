@@ -224,17 +224,21 @@ function opdrachtVoorClaude(f, klant) {
   ].join('\n');
 }
 
+// maand = 'alles': overzicht van wat over alle maanden heen nog openstaat (alleen lezen, geen facturen of runs).
 async function facturatie(maand, klantId) {
-  controleerMaand(maand);
+  const alles = maand === 'alles';
+  if (!alles) controleerMaand(maand);
   const [regs, facturen, klanten] = await Promise.all([
-    regsVanMaand(maand), lijst('facturen', `PartitionKey eq '${maand}'`), lijst('klanten'),
+    alles ? lijst('registraties') : regsVanMaand(maand),
+    alles ? [] : lijst('facturen', `PartitionKey eq '${maand}'`),
+    lijst('klanten'),
   ]);
   const perKlant = new Map();
   for (const e of regs) {
     const r = strip(e);
     if (klantId && r.klantId !== klantId) continue;
     const k = perKlant.get(r.klantId) || { klantId: r.klantId, klantNaam: r.klantNaam, registraties: [] };
-    k.registraties.push({ ...r, maand });
+    k.registraties.push({ ...r, maand: e.partitionKey });
     perKlant.set(r.klantId, k);
   }
   const uit = [...perKlant.values()].map((k) => {
@@ -260,7 +264,15 @@ async function facturatie(maand, klantId) {
     .sort((a, b) => String(b.aangemaakt).localeCompare(String(a.aangemaakt)));
   let billitStatus;
   try { billit.config(); billitStatus = { ingesteld: true, sandbox: billit.isSandbox() }; } catch { billitStatus = { ingesteld: false }; }
-  return { status: 200, jsonBody: { maand, titel: titelVoor(maand), klanten: uit, facturen: fl, runs: klantId ? undefined : await runs(maand), billit: billitStatus } };
+  const openRegels = uit.flatMap((k) => k.regels);
+  const totaal = { klanten: uit.filter((k) => k.openFactureerbaar).length, minuten: openRegels.reduce((t, x) => t + x.minuten, 0), ...regels.factuurTotalen(openRegels) };
+  return {
+    status: 200,
+    jsonBody: {
+      maand, titel: alles ? 'Openstaand, alle maanden' : titelVoor(maand), klanten: uit, facturen: fl, totaal,
+      runs: klantId || alles ? undefined : await runs(maand), billit: billitStatus,
+    },
+  };
 }
 
 async function zetRegistratiesTerug(maand, ids, velden) {

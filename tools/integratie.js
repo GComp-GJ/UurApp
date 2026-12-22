@@ -197,6 +197,20 @@ const EIGENAAR = principal(['eigenaar']);
     assert.equal(r.status, 403);
     stap('facturatie, pdf en export alleen met rol eigenaar');
 
+    await roep('POST', 'registraties', { body: { klantId: 'orange-beheer', werktypeId: 'onsite-1', datum: '2026-11-28', van: '09:00', tot: '11:00', omschrijving: 'November' } });
+    r = await roep('GET', 'facturatie', { query: { maand: 'alles' } });
+    assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+    const ob = r.jsonBody.klanten.find((k) => k.klantId === 'orange-beheer');
+    assert.equal(ob.regels[0].minuten, 60 + 120); // december (60) + november (120)
+    assert.equal(r.jsonBody.totaal.klanten, 2);
+    assert.equal(r.jsonBody.totaal.exclCent, r.jsonBody.klanten.reduce((t, k) => t + k.totalen.exclCent, 0));
+    assert.deepEqual(r.jsonBody.facturen, []); assert.equal(r.jsonBody.runs, undefined);
+    r = await roep('GET', 'facturatie', { query: { maand: 'alles', klantId: 'orange-beheer' } });
+    assert.deepEqual(r.jsonBody.klanten[0].registraties.map((x) => x.maand), ['2026-11', '2026-12']);
+    r = await roep('GET', 'facturatie', { query: { maand: '2026-12' } });
+    assert.equal(r.jsonBody.totaal.klanten, 2);
+    stap('overzicht alle maanden: openstaand per klant en totaal over maanden heen');
+
     // ---------- Billit-API (nep-Billit lokaal) en maandrun ----------
     const billitAanvragen = [];
     let billitModus = 'ok';
