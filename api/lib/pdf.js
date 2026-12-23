@@ -73,9 +73,8 @@ const KOLOMMEN = [
   { kop: 'Datum', breedte: 60 },
   { kop: 'Van', breedte: 34 },
   { kop: 'Tot', breedte: 34 },
-  { kop: 'Duur*', breedte: 38 },
-  { kop: 'Type werk', breedte: 112 },
-  { kop: 'Omschrijving', breedte: A4.b - 2 * MARGE - (60 + 34 + 34 + 38 + 112) },
+  { kop: 'Duur', breedte: 38 },
+  { kop: 'Omschrijving', breedte: A4.b - 2 * MARGE - (60 + 34 + 34 + 38) },
 ];
 const OPVULLING = 4;
 const GROOTTE = 9;
@@ -89,14 +88,14 @@ const duurTekst = (min) => Math.floor(min / 60) + 'u' + String(min % 60).padStar
  * @param {string} p.titel        bv. "Werkuren december 2026"
  * @param {string} p.klantNaam
  * @param {string} [p.afzender]   bv. "G-Comp BV"
- * @param {Array}  p.registraties {datum, van, tot, afgerondeMinuten, werktypeNaam, omschrijving}
+ * @param {Array}  p.registraties {datum, van, tot, afgerondeMinuten, omschrijving}
  * @returns {Buffer}
  */
 function maakBijlage({ titel, klantNaam, afzender, registraties }) {
   const rijen = [...registraties]
     .sort((a, b) => (a.datum + a.van).localeCompare(b.datum + b.van))
     .map((r) => {
-      const cellen = [datumBE(r.datum), r.van, r.tot, duurTekst(r.afgerondeMinuten), r.werktypeNaam, r.omschrijving];
+      const cellen = [datumBE(r.datum), r.van, r.tot, duurTekst(r.afgerondeMinuten), r.omschrijving];
       const regels = cellen.map((c, i) => breek(c, GROOTTE, KOLOMMEN[i].breedte - 2 * OPVULLING));
       return { regels, hoogte: Math.max(...regels.map((l) => l.length)) * REGELHOOGTE + 2 * OPVULLING - 2 };
     });
@@ -150,8 +149,6 @@ function maakBijlage({ titel, klantNaam, afzender, registraties }) {
     lijn(MARGE, y, A4.b - MARGE, y);
   }
   if (!rijen.length) { tekst(MARGE + OPVULLING, y - 14, 'Geen factureerbare registraties.', false); y -= 20; }
-  if (y - 20 < MARGE + 14) nieuwePagina();
-  tekst(MARGE, y - 16, '* Duur afgerond per begonnen kwartier.', false, 8);
 
   // Paginanummers
   paginas.forEach((p, i) => {
