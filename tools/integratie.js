@@ -211,6 +211,24 @@ const EIGENAAR = principal(['eigenaar']);
     assert.equal(r.jsonBody.totaal.klanten, 2);
     stap('overzicht alle maanden: openstaand per klant en totaal over maanden heen');
 
+    const urenLijst = 'Datum\tVan\tTot\tUurprijs\tType\tBedrijfsnaam\tBeschrijving\tFactureerbaar\tGefactureerd\n' +
+      '2026-10-20\t21:15\t21:30\t65,00\tWerk Onsite 1\tOrange Immo\tUpdaten NAS\tJa\tNee\n' +
+      '2026-10-20\t21:15\t21:30\t65,00\tWerk Onsite 1\tOrange Immo\tUpdaten NAS\tJa\tNee\n' +
+      '2026-09-01\t17:45\t18:30\t65,00\tWerk Onsite 2\tPatro Eisden Maasmechelen\t\tJa\tNee\n';
+    r = await roep('POST', 'registraties/import', { body: { tekst: urenLijst } });
+    assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+    assert.equal(r.jsonBody.teImporteren, 2); assert.equal(r.jsonBody.metFout, 1); assert.equal(r.jsonBody.opgeslagen, 0);
+    r = await roep('POST', 'registraties/import', { body: { tekst: urenLijst, opslaan: true } });
+    assert.equal(r.status, 400); assert.match(r.jsonBody.fout, /fout/);
+    r = await roep('POST', 'registraties/import', { body: { tekst: urenLijst, opslaan: true, aanpassingen: [{ rij: 4, omschrijving: 'Netwerk nagekeken' }] } });
+    assert.equal(r.status, 200, JSON.stringify(r.jsonBody)); assert.equal(r.jsonBody.opgeslagen, 2);
+    const okt = (await roep('GET', 'registraties', { query: { maand: '2026-10' } })).jsonBody;
+    assert.equal(okt.length, 1); assert.equal(okt[0].tariefCent, 5000); assert.equal(okt[0].bron, 'import');
+    assert.equal((await roep('GET', 'registraties', { query: { maand: '2026-09' } })).jsonBody[0].omschrijving, 'Netwerk nagekeken');
+    r = await roep('POST', 'registraties/import', { body: { tekst: urenLijst } });
+    assert.equal(r.jsonBody.teImporteren, 0);
+    stap('uren importeren: voorbeeld, fout blokkeert, opslaan per maand, opnieuw importeren maakt geen dubbels');
+
     // ---------- Billit-API (nep-Billit lokaal) en maandrun ----------
     const billitAanvragen = [];
     let billitModus = 'ok';
