@@ -13,7 +13,7 @@
 <body>
   <header class="balk">
     <h1>Beheer</h1>
-    <nav><a href="/">Invoer</a> <a href="/facturen.html">Facturen</a></nav>
+    <nav><a href="/">Invoer</a> <a href="/tickets.html">Tickets</a> <a href="/facturen.html">Facturen</a></nav>
   </header>
   <main>
     <div id="melding" class="melding" role="alert" hidden></div>
@@ -24,6 +24,7 @@
       <label>Naam <input name="naam" required maxlength="120"></label>
       <label>Btw-nummer <input name="btwNummer" maxlength="30" placeholder="BE0123456789"></label>
       <label>Adres <input name="adres" maxlength="300"></label>
+      <label>Maildomeinen of adressen <input name="mailAdressen" maxlength="1000" autocapitalize="none" autocorrect="off" placeholder="klant.be, jan@gmail.com"></label>
       <label>Standaard werktype <select name="standaardWerktypeId"></select></label>
       <label class="vinkje"><input type="checkbox" name="actief" checked> Actief</label>
       <div class="rij2"><button class="knop tweede" type="reset">Nieuw</button><button class="knop">Bewaar klant</button></div>

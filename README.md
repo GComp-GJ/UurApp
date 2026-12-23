@@ -21,6 +21,15 @@ laatste dag van de maand gebeurt het automatisch (GitHub Actions, `.github/workf
 Een herhaalde aanvraag maakt geen tweede factuur (Idempotency-Key = factuur-ID). Instellen: zie docs/INSTALLATIE.md.
 **CSV-export** per maand of alles (puntkomma, opent rechtstreeks in Excel) dient als back-up.
 
+## Tickets
+
+Pagina **Tickets** (`/tickets.html`): telefoontickets invoeren en alle open tickets opvolgen (nieuw, bezig, wacht op klant, klaar).
+Mails uit de supportmailbox komen binnen via een geplande taak op `POST /api/planning/tickets`, met een eigen sleutel
+(`TICKET_SLEUTEL`) die alleen tickets kan aanmaken en bijwerken. Een mailconversatie is altijd een ticket; een antwoord
+werkt het bij en heropent het als het op "wacht op klant" of "klaar" stond. De klant wordt herkend aan de
+maildomeinen of adressen bij de klant (**Beheer**). Onbekend of dubbelzinnig: klant "onbekend", rood gemarkeerd.
+Uren blijven op de pagina Invoer. Zie [docs/TICKETS.md](docs/TICKETS.md).
+
 - `src/` webapp (HTML/CSS/JS, geen build), `staticwebapp.config.json` met login en rol `eigenaar`
 - `api/` ingebouwde Azure Functions (Node 22), opslag in Azure Table Storage
 - `api/lib/rekenregels.js` afronding, tarief en factuurregels; `src/js/rekenregels.js` is een identieke kopie (test bewaakt dat)
@@ -41,5 +50,5 @@ Installatie in Azure: zie [docs/INSTALLATIE.md](docs/INSTALLATIE.md).
 
 ## Geheimen
 
-Geen sleutels in de code of in Git. De databaseverbinding, de Billit-sleutel en de planningssleutel staan alleen
+Geen sleutels in de code of in Git. De databaseverbinding, de Billit-sleutel, de planningssleutel en de ticketsleutel staan alleen
 in de application settings van de Static Web App. Het deploy-token staat alleen als GitHub-secret.

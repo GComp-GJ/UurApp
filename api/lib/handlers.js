@@ -5,27 +5,9 @@ const { heeftRol } = require('./auth');
 const regels = require('./rekenregels');
 const { maakBijlage } = require('./pdf');
 const billit = require('./billit');
-
-class Fout extends Error {
-  constructor(status, bericht) { super(bericht); this.status = status; }
-}
-
-const strip = ({ partitionKey, rowKey, etag, timestamp, 'odata.metadata': _m, ...rest }) => ({ id: rowKey, ...rest });
-
-async function haal(soort, pk, id) {
-  try {
-    return strip(await tabel(soort).getEntity(pk, id));
-  } catch (e) {
-    if (e.statusCode === 404) return null;
-    throw e;
-  }
-}
-
-const tekst = (v, veld, max = 300) => {
-  const s = String(v ?? '').trim();
-  if (s.length > max) throw new Fout(400, veld + ' is te lang (max ' + max + ').');
-  return s;
-};
+const { Fout, strip, haal, tekst } = require('./hulp');
+const { leesMailAdressen } = require('./klantmatch');
+const tickets = require('./tickets');
 
 // ---------- stamdata ----------
 async function stamdata() {
@@ -43,6 +25,13 @@ async function stamdata() {
   };
 }
 
+// Genormaliseerd en met ', ' ertussen; dat formaat leest klantmatch.js.
+function mailAdressen(ruw, waar = '') {
+  try { return tekst(leesMailAdressen(ruw).join(', '), 'Maildomeinen' + waar, 1000); } catch (e) {
+    throw e instanceof Fout ? e : new Fout(400, 'Maildomeinen' + waar + ': ' + e.message);
+  }
+}
+
 async function bewaarKlant(b) {
   const naam = tekst(b.naam, 'Naam', 120);
   if (!naam) throw new Fout(400, 'Naam is verplicht.');
@@ -58,6 +47,8 @@ async function bewaarKlant(b) {
     adres: tekst(b.adres, 'Adres', 300),
     standaardWerktypeId, actief: b.actief !== false,
     billitPartyId: (bestaand && bestaand.billitPartyId) || '',
+    // Niet meegestuurd (bv. een oude pagina in de cache): houden wat er staat.
+    mailAdressen: b.mailAdressen === undefined ? (bestaand && bestaand.mailAdressen) || '' : mailAdressen(b.mailAdressen),
   };
   await tabel('klanten').upsertEntity(e, 'Replace');
   return { status: 200, jsonBody: strip(e) };
@@ -80,6 +71,7 @@ async function importeerKlanten(b) {
       btwNummer: tekst(k.btwNummer, 'Btw-nummer (rij ' + (i + 1) + ')', 30),
       adres: tekst(k.adres, 'Adres (rij ' + (i + 1) + ')', 300),
       billitPartyId: tekst(k.billitPartyId, 'Billit-ID (rij ' + (i + 1) + ')', 30),
+      ...(k.mailAdressen === undefined ? {} : { mailAdressen: mailAdressen(k.mailAdressen, ' (rij ' + (i + 1) + ')') }),
     };
   });
   const bestaand = (await lijst('klanten')).map(strip);
@@ -91,7 +83,7 @@ async function importeerKlanten(b) {
       bestaand.find((x) => normNaam(x.naam) === normNaam(k.naam));
     if (match) {
       const nieuw = { ...match, ...k, billitPartyId: k.billitPartyId || match.billitPartyId || '' };
-      const veranderd = ['naam', 'btwNummer', 'adres', 'billitPartyId'].some((v) => (match[v] || '') !== (nieuw[v] || ''));
+      const veranderd = ['naam', 'btwNummer', 'adres', 'billitPartyId', 'mailAdressen'].some((v) => (match[v] || '') !== (nieuw[v] || ''));
       if (!veranderd) { uit.ongewijzigd.push(k.naam); continue; }
       const { id, ...velden } = nieuw;
       await tabel('klanten').upsertEntity({ partitionKey: 'klant', rowKey: id, ...velden }, 'Replace');
@@ -494,14 +486,18 @@ async function runs(maand) {
   return lijstRuns;
 }
 
-const PLANNING_HEADER = 'x-planning-sleutel';
-function planningToegestaan(headers) {
-  const verwacht = process.env.PLANNING_SLEUTEL || '';
+// Toegang zonder login voor geplande taken: elke taak heeft een eigen sleutel die maar op een route werkt.
+function sleutelKlopt(headers, header, instelling) {
+  const verwacht = process.env[instelling] || '';
   if (verwacht.length < 32) return false; // niet (goed) ingesteld: altijd weigeren
-  const gekregen = String((headers.get ? headers.get(PLANNING_HEADER) : headers[PLANNING_HEADER]) || '');
+  const gekregen = String((headers.get ? headers.get(header) : headers[header]) || '');
   const a = Buffer.from(gekregen); const b = Buffer.from(verwacht);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+const PLANNING = {
+  'planning/maandrun': { header: 'x-planning-sleutel', instelling: 'PLANNING_SLEUTEL', doe: ({ nu }) => geplandeRun(nu) },
+  'planning/tickets': { header: 'x-ticket-sleutel', instelling: 'TICKET_SLEUTEL', doe: ({ body }) => tickets.verwerkMails(body) },
+};
 
 // CSV-export (back-up): puntkomma en BOM, zodat Excel in het Nederlands het meteen goed opent.
 const CSV_KOLOMMEN = [
@@ -544,12 +540,13 @@ async function exportCsv(maand) {
 const BEWAAR = { klanten: bewaarKlant, werktypes: bewaarWerktype, omschrijvingen: bewaarOmschrijving };
 
 async function behandel({ method, pad, query, body, headers, nu }) {
-  if (pad === 'planning/maandrun') {
-    // Enige route zonder login: alleen met de geheime planningssleutel, en ze kan alleen de maandrun starten.
-    if (method !== 'POST' || !planningToegestaan(headers)) return { status: 403, jsonBody: { fout: 'Geen toegang.' } };
+  if (Object.hasOwn(PLANNING, pad)) {
+    // Enige routes zonder login: alleen met de eigen geheime sleutel, en elk voor een enkele taak.
+    const { header, instelling, doe } = PLANNING[pad];
+    if (method !== 'POST' || !sleutelKlopt(headers, header, instelling)) return { status: 403, jsonBody: { fout: 'Geen toegang.' } };
     try {
       await zorgVoorTabellen();
-      return await geplandeRun(nu);
+      return await doe({ body, nu });
     } catch (e) {
       if (e instanceof Fout || e instanceof billit.BillitFout) return { status: e.status || 503, jsonBody: { fout: e.message } };
       throw e;
@@ -566,6 +563,9 @@ async function behandel({ method, pad, query, body, headers, nu }) {
     if (method === 'GET' && pad === 'registraties') return await registraties(query.maand);
     if (method === 'POST' && pad === 'registraties') return await nieuweRegistratie(body || {});
     if (method === 'DELETE' && delen[0] === 'registraties' && delen.length === 3) return await verwijderRegistratie(delen[1], delen[2]);
+    if (method === 'GET' && pad === 'tickets') return await tickets.tickets(query);
+    if (method === 'POST' && pad === 'tickets') return await tickets.nieuwTelefoonticket(body || {});
+    if (method === 'POST' && delen[0] === 'tickets' && delen.length === 2) return await tickets.wijzigTicket(delen[1], body || {});
     if (method === 'GET' && pad === 'facturatie') return await facturatie(query.maand, query.klantId);
     if (method === 'POST' && pad === 'facturen') return await zetFactuurKlaar(body || {});
     if (delen[0] === 'facturen' && delen.length >= 3) {

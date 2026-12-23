@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f3d5e">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/app.css">
+  <title>Uren · Tickets</title>
+</head>
+<body>
+  <header class="balk">
+    <h1>Tickets</h1>
+    <nav><a href="/">Invoer</a> <a href="/facturen.html">Facturen</a> <a href="/beheer.html">Beheer</a></nav>
+  </header>
+  <main>
+    <div id="melding" class="melding" role="alert" hidden></div>
+
+    <form id="fTelefoon" autocomplete="off">
+      <label>Klant <select name="klantId" required></select></label>
+      <label>Onderwerp <input name="onderwerp" required maxlength="300" placeholder="Waarover belde de klant?"></label>
+      <label>Categorie <select name="categorie" required></select></label>
+      <label>Notitie (optioneel) <textarea name="samenvatting" rows="2" maxlength="2000"></textarea></label>
+      <button class="knop">Telefoonticket opslaan</button>
+    </form>
+
+    <h2>Lijst <small id="aantal"></small></h2>
+    <label>Toon
+      <select id="filter">
+        <option value="open">Open tickets</option>
+        <option value="onbekend">Open, klant onbekend</option>
+        <option value="klaar">Klaar</option>
+      </select>
+    </label>
+    <ul id="lijst" class="lijst"></ul>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/tickets.js"></script>
+</body>
+</html>
