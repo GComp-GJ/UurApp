@@ -27,11 +27,12 @@ test('pdf is geldig opgebouwd met kolommen en zonder totalen', () => {
   assert.ok(s.slice(start).startsWith('xref'));
   const offsets = [...s.slice(start).matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
   offsets.forEach((o, i) => assert.ok(s.slice(o).startsWith(`${i + 1} 0 obj`), 'object ' + (i + 1)));
-  for (const kop of ['(Bijlage bij factuur: Werkuren 4de kwartaal 2026)', '(Klant: Orange Immo)', '(* Duur afgerond per begonnen kwartier.)', '(Datum)', '(Van)', '(Tot)', '(Duur*)', '(Type werk)', '(Omschrijving)', '(02/12/2026)', '(1u15)', '(Probleem printer)']) {
+  for (const kop of ['(Bijlage bij factuur: Werkuren 4de kwartaal 2026)', '(Klant: Orange Immo)', '(Datum)', '(Van)', '(Tot)', '(Duur)', '(Omschrijving)', '(02/12/2026)', '(1u15)', '(Probleem printer)']) {
     assert.ok(tekst.includes(kop), kop);
   }
   assert.ok(!/totaal/i.test(tekst), 'geen totalen in de bijlage');
   assert.ok(!/BE0|btw/i.test(tekst), 'geen btw-nummer van de klant');
+  assert.ok(!/Type werk|onsite|afgerond|kwartier\./i.test(tekst), 'geen type werk en geen vermelding over afronden');
 });
 
 test('lange lijsten lopen over meerdere pagina’s met paginanummer', () => {
