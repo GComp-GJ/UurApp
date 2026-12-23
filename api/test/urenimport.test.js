@@ -18,7 +18,7 @@ test('Teamleader-export: klanten en types herkend, tarief van het werktype', () 
   assert.equal(r.length, 8);
   const [eprimus, bocken, elweco, oi1, oi2, ob, cbs, mazout] = r;
   assert.equal(bocken.klantNaam, 'Bocken'); assert.equal(bocken.werktypeId, 'onsite-2');
-  assert.deepEqual(bocken.fouten, ['Omschrijving ontbreekt.']);
+  assert.deepEqual(bocken.fouten, []); assert.equal(bocken.registratie.omschrijving, '');
   assert.equal(mazout.klantNaam, 'Bocken Mazout');
   assert.equal(elweco.registratie.tariefCent, 6500); assert.equal(elweco.registratie.afgerondeMinuten, 15);
   assert.equal(oi1.werktypeId, 'onsite-1'); assert.equal(oi1.registratie.tariefCent, 5000);
@@ -28,10 +28,10 @@ test('Teamleader-export: klanten en types herkend, tarief van het werktype', () 
   assert.equal(cbs.klantNaam, 'Concept Building & Services');
   assert.equal(cbs.registratie.status, 'gefactureerd');
   assert.equal(mazout.van, '09:00'); assert.equal(mazout.registratie.factureerbaar, false);
-  // E-Primus: geen type, geen standaardtype, geen omschrijving
+  // E-Primus: geen type, geen standaardtype; geen omschrijving is geen fout
   assert.equal(eprimus.werktypeId, '');
   assert.ok(eprimus.fouten.some((f) => /kies een werktype/.test(f)));
-  assert.ok(eprimus.fouten.some((f) => /Omschrijving/.test(f)));
+  assert.ok(!eprimus.fouten.some((f) => /Omschrijving/.test(f)));
 });
 
 test('dubbele regel in de lijst wordt standaard overgeslagen', () => {

@@ -107,7 +107,7 @@
       if (!r.factureerbaar) { const s = document.createElement('span'); s.className = 'gratis'; s.textContent = 'gratis'; titel.append(s); }
       const meta = document.createElement('div'); meta.className = 'meta';
       meta.textContent = new Date(r.datum + 'T00:00').toLocaleDateString('nl-BE', { weekday: 'short', day: 'numeric', month: 'short' }) +
-        ' ' + r.van + '–' + r.tot + ' · ' + r.werktypeNaam + ' · ' + r.omschrijving;
+        ' ' + r.van + '–' + r.tot + ' · ' + [r.werktypeNaam, r.omschrijving].filter(Boolean).join(' · ');
       links.append(titel, meta);
       li.append(links);
       if (r.status === 'open') {

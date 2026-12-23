@@ -63,7 +63,6 @@
     const datum = controleerDatum(invoer.datum);
     const gewerkteMinuten = minutenTussen(invoer.van, invoer.tot);
     const omschrijving = String(invoer.omschrijving || '').trim();
-    if (!omschrijving) throw new Error('Omschrijving is verplicht.');
     return {
       klantId: klant.id,
       klantNaam: klant.naam,

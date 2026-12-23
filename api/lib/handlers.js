@@ -174,7 +174,7 @@ async function nieuweRegistratie(b) {
   const id = crypto.randomUUID();
   await tabel('registraties').createEntity({ partitionKey: maand, rowKey: id, ...reg, billitOrderId: '' });
 
-  if (b.bewaarOmschrijving === true) {
+  if (b.bewaarOmschrijving === true && reg.omschrijving) {
     const bestaand = await lijst('omschrijvingen');
     const dubbel = bestaand.some((o) => o.tekst === reg.omschrijving && o.werktypeId === reg.werktypeId);
     if (!dubbel) await bewaarOmschrijving({ tekst: reg.omschrijving, werktypeId: reg.werktypeId, klantId: '' });

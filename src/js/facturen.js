@@ -108,7 +108,7 @@
       const datum = isAlles() ? new Date(r.datum + 'T00:00').toLocaleDateString('nl-BE') : datumKort(r.datum);
       const t = el('div', datum + ' ' + r.van + '–' + r.tot + ' · ' + Api.duur(r.afgerondeMinuten));
       if (!r.factureerbaar) t.append(el('span', 'gratis', 'gratis'));
-      links.append(t, el('div', r.werktypeNaam + ' · ' + r.omschrijving, 'meta'));
+      links.append(t, el('div', [r.werktypeNaam, r.omschrijving].filter(Boolean).join(' · '), 'meta'));
       li.append(links, el('span', STATUS[r.status] || r.status, 'etiket ' + r.status));
       return li;
     }));
