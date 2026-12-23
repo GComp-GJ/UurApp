@@ -161,6 +161,7 @@ async function nieuweRegistratie(b) {
     if (e instanceof Fout) throw e;
     throw new Fout(400, e.message);
   }
+  Object.assign(reg, await tickets.koppelingVoor(b.ticketId, klant.id));
   const maand = reg.datum.slice(0, 7);
   const id = crypto.randomUUID();
   await tabel('registraties').createEntity({ partitionKey: maand, rowKey: id, ...reg, billitOrderId: '' });
@@ -541,6 +542,7 @@ const CSV_KOLOMMEN = [
   ['gewerkteMinuten', 'Gewerkte minuten'], ['afgerondeMinuten', 'Afgeronde minuten'], ['tarief', 'Tarief (EUR/u excl.)'],
   ['bedrag', 'Bedrag (EUR excl.)'], ['factureerbaar', 'Factureerbaar'], ['status', 'Status'],
   ['billitOrderId', 'Billit-referentie'], ['omschrijving', 'Omschrijving'], ['klantId', 'Klant-ID'], ['id', 'Registratie-ID'],
+  ['ticketOnderwerp', 'Ticket'],
 ];
 const csvVeld = (v) => {
   const s = String(v ?? '');

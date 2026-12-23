@@ -58,6 +58,12 @@
     if (t.samenvatting) li.append(maak('p', { className: 'samenvatting', textContent: t.samenvatting }));
     li.append(status);
     if (t.mailLink) li.append(maak('a', { className: 'maillink', href: t.mailLink, target: '_blank', rel: 'noopener', textContent: 'Open mail in Outlook' }));
+    if (t.uren.length) {
+      const totaal = t.uren.reduce((s, u) => s + u.minuten, 0);
+      li.append(maak('details', {}, maak('summary', { textContent: 'Uren: ' + Api.duur(totaal) + ' (' + t.uren.length + ')' }),
+        ...t.uren.map((u) => maak('div', { className: 'meta', textContent: [new Date(u.datum + 'T00:00').toLocaleDateString('nl-BE') + ' ' + u.van + '–' + u.tot, Api.duur(u.minuten), u.omschrijving].filter(Boolean).join(' · ') }))));
+    }
+    if (!onbekend) li.append(maak('a', { className: 'maillink', href: '/?ticket=' + encodeURIComponent(t.id), textContent: 'Uren invullen' }));
     li.append(wijzigForm(t));
     return li;
   }

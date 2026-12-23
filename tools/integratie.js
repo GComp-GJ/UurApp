@@ -177,6 +177,22 @@ const EIGENAAR = principal(['eigenaar']);
     assert.equal((await roep('POST', 'tickets/nope', { body: { status: 'klaar' } })).status, 404);
     assert.equal((await roep('POST', 'tickets/' + t2.id, { body: { status: 'weg' } })).status, 400);
     stap('ticket wijzigen; een antwoord op een afgerond ticket heropent het');
+
+    const uur = (body) => roep('POST', 'registraties', { body: { klantId: 'orange-immo', werktypeId: 'onsite-1', datum: '2026-10-05', van: '09:00', tot: '09:20', omschrijving: 'Ticketwerk', nietFactureren: true, ...body } });
+    assert.deepEqual((await roep('GET', 'tickets')).jsonBody.find((t) => t.id === tel.id).uren, []); // nooit automatisch
+    const u1 = await uur({ ticketId: tel.id }); const u2 = await uur({ ticketId: tel.id, datum: '2026-10-06' }); const los = await uur({});
+    assert.deepEqual([u1.status, u1.jsonBody.ticketOnderwerp, u2.status, los.jsonBody.ticketId], [201, 'Printer drukt niet', 201, '']);
+    let metUren = (await roep('GET', 'tickets')).jsonBody.find((t) => t.id === tel.id);
+    assert.deepEqual(metUren.uren.map((u) => [u.datum, u.minuten]), [['2026-10-05', 30], ['2026-10-06', 30]]);
+    assert.equal((await uur({ ticketId: 'nope' })).status, 400);
+    assert.match((await uur({ ticketId: t2.id })).jsonBody.fout, /andere klant/);
+    await roep('POST', 'tickets/' + tel.id, { body: { status: 'klaar' } });
+    assert.ok((await roep('GET', 'tickets', { query: { status: 'keuze' } })).jsonBody.some((t) => t.id === tel.id));
+    assert.match((await roep('GET', 'export', { query: { maand: '2026-10' } })).body, /Printer drukt niet\r\n/);
+    for (const x of [u1, u2, los]) assert.equal((await roep('DELETE', 'registraties/2026-10/' + x.jsonBody.id)).status, 204);
+    metUren = (await roep('GET', 'tickets', { query: { status: 'klaar' } })).jsonBody.find((t) => t.id === tel.id);
+    assert.deepEqual(metUren.uren, []);
+    stap('uren aan een ticket koppelen: optioneel, meerdere per ticket, alleen van dezelfde klant');
     delete process.env.TICKET_SLEUTEL; delete process.env.PLANNING_SLEUTEL;
 
     // ---------- fase 2: facturatie ----------

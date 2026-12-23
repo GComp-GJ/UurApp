@@ -28,10 +28,37 @@ function verplichtOnderwerp(v) {
   return onderwerp;
 }
 
+// ---------- koppeling met uren ----------
+// Een registratie kan aan een ticket hangen (keuze van Gwen, nooit automatisch); een ticket kan veel registraties hebben.
+async function koppelingVoor(ticketId, klantId) {
+  if (!ticketId) return { ticketId: '', ticketOnderwerp: '' };
+  const t = await haal('tickets', PK, tekst(ticketId, 'Ticket', 60));
+  if (!t) throw new Fout(400, 'Ticket bestaat niet.');
+  if (t.klantId !== klantId) throw new Fout(400, 'Dit ticket hoort bij een andere klant.');
+  return { ticketId: t.id, ticketOnderwerp: t.onderwerp };
+}
+
+async function urenPerTicket() {
+  const per = new Map();
+  for (const e of await lijst('registraties', "ticketId gt ''")) {
+    const u = { id: e.rowKey, datum: e.datum, van: e.van, tot: e.tot, minuten: e.afgerondeMinuten, omschrijving: e.omschrijving };
+    per.set(e.ticketId, [...(per.get(e.ticketId) || []), u]);
+  }
+  for (const uren of per.values()) uren.sort((a, b) => (a.datum + a.van).localeCompare(b.datum + b.van));
+  return per;
+}
+
 // ---------- scherm (rol eigenaar) ----------
+// status: open (standaard), klaar, of keuze = open plus onlangs bijgewerkte klare tickets, om uren aan te koppelen.
+const KEUZE_DAGEN = 30;
 async function tickets(query) {
-  const alle = (await lijst('tickets', `PartitionKey eq '${PK}'`)).map(strip);
-  const rijen = query.status === 'klaar' ? alle.filter((t) => t.status === 'klaar') : alle.filter((t) => t.status !== 'klaar');
+  const [ruw, uren] = await Promise.all([lijst('tickets', `PartitionKey eq '${PK}'`), urenPerTicket()]);
+  const grens = new Date(Date.now() - KEUZE_DAGEN * 24 * 3600 * 1000).toISOString();
+  const hoortErbij = {
+    klaar: (t) => t.status === 'klaar',
+    keuze: (t) => t.status !== 'klaar' || t.bijgewerkt >= grens,
+  }[query.status] || ((t) => t.status !== 'klaar');
+  const rijen = ruw.map(strip).filter(hoortErbij).map((t) => ({ ...t, uren: uren.get(t.id) || [] }));
   rijen.sort((a, b) => b.laatsteBericht.localeCompare(a.laatsteBericht));
   return { status: 200, jsonBody: rijen.slice(0, 200) };
 }
@@ -143,4 +170,4 @@ async function verwerkMails(b) {
   return { status: resultaten.some((r) => r.resultaat === 'fout') ? 207 : 200, jsonBody: { resultaten } };
 }
 
-module.exports = { tickets, nieuwTelefoonticket, wijzigTicket, verwerkMails, STATUSSEN, CATEGORIEEN };
+module.exports = { koppelingVoor, tickets, nieuwTelefoonticket, wijzigTicket, verwerkMails, STATUSSEN, CATEGORIEEN };

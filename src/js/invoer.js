@@ -5,10 +5,11 @@
     form: $('invoer'), klant: $('klant'), datum: $('datum'), van: $('van'), tot: $('tot'),
     werktype: $('werktype'), omschrijving: $('omschrijving'), lijst: $('omschrijvingen'), chips: $('snelkeuze'),
     bewaar: $('bewaar'), nietFactureren: $('nietFactureren'), voorbeeld: $('voorbeeld'), opslaan: $('opslaan'),
-    recent: $('recent'), maandlabel: $('maandlabel'),
+    ticket: $('ticket'), ticketVeld: $('ticketVeld'), recent: $('recent'), maandlabel: $('maandlabel'),
   };
   let data = { klanten: [], werktypes: [], omschrijvingen: [] };
   let recent = [];
+  let tickets = [];
   let bewaarAangeraakt = false;
 
   const opslag = {
@@ -34,7 +35,18 @@
     klantGekozen();
   }
 
+  // Tickets van de gekozen klant; nooit vooraf gekozen, behalve als je zelf vanuit een ticket komt.
+  function vulTickets(gekozen = '') {
+    const passend = tickets.filter((t) => t.klantId && t.klantId === el.klant.value);
+    const datum = (t) => new Date(t.ontvangen).toLocaleDateString('nl-BE', { day: '2-digit', month: '2-digit' });
+    el.ticket.replaceChildren(optie('', '— geen ticket —'),
+      ...passend.map((t) => optie(t.id, t.onderwerp + ' · ' + datum(t) + (t.status === 'klaar' ? ' (klaar)' : ''))));
+    el.ticket.value = passend.some((t) => t.id === gekozen) ? gekozen : '';
+    el.ticketVeld.hidden = !passend.length;
+  }
+
   function klantGekozen() {
+    vulTickets();
     if (!el.klant.value) {
       el.werktype.value = '';
     } else {
@@ -110,6 +122,7 @@
         ' ' + r.van + '–' + r.tot + ' · ' + r.werktypeNaam + ' · ' + r.omschrijving;
       links.append(titel, meta);
       li.append(links);
+      if (r.ticketId) { const t = document.createElement('div'); t.className = 'meta'; t.textContent = 'Ticket: ' + r.ticketOnderwerp; links.append(t); }
       if (r.status === 'open') {
         const weg = document.createElement('button'); weg.type = 'button'; weg.textContent = 'Wis';
         weg.addEventListener('click', () => wis(r));
@@ -141,6 +154,7 @@
     el.opslaan.disabled = true;
     try {
       const reg = await Api.post('registraties', {
+        ticketId: el.ticket.value,
         klantId: el.klant.value, werktypeId: el.werktype.value, datum: el.datum.value,
         van: el.van.value, tot: el.tot.value, omschrijving: el.omschrijving.value,
         nietFactureren: el.nietFactureren.checked, bewaarOmschrijving: el.bewaar.checked,
@@ -153,6 +167,7 @@
       toonRecent();
       if (el.bewaar.checked) data = await Api.get('stamdata');
       el.omschrijving.value = ''; el.nietFactureren.checked = false; bewaarAangeraakt = false;
+      el.ticket.value = '';
       el.van.value = reg.tot; el.tot.value = nuAfgerond();
       vulOmschrijvingen();
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -166,8 +181,14 @@
   (async () => {
     try {
       const maand = vandaag().slice(0, 7);
-      [data, recent] = await Promise.all([Api.get('stamdata'), Api.get('registraties?maand=' + maand)]);
+      [data, recent, tickets] = await Promise.all([
+        Api.get('stamdata'), Api.get('registraties?maand=' + maand), Api.get('tickets?status=keuze'),
+      ]);
       vulKeuzes();
+      const vanTicket = tickets.find((t) => t.klantId && t.id === new URLSearchParams(location.search).get('ticket'));
+      if (vanTicket && klantVan(vanTicket.klantId)?.actief) {
+        el.klant.value = vanTicket.klantId; klantGekozen(); vulTickets(vanTicket.id);
+      }
       standaardTijden();
       toonRecent();
       voorbeeld();

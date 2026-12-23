@@ -88,5 +88,6 @@ textarea { font-size: .85rem; }
 .lijst li form.stappen { background: none; border: 0; padding: 0; }
 .samenvatting { margin: 8px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .factuurkop strong { min-width: 0; overflow-wrap: anywhere; }
-.maillink { display: inline-block; margin-top: 10px; color: var(--accent); font-weight: 600; }
+.maillink { display: inline-block; margin-right: 16px; margin-top: 10px; color: var(--accent); font-weight: 600; }
 #fTelefoon textarea, .lijst li form.stappen textarea { font: inherit; font-size: 17px; }
+label[hidden] { display: none; }

@@ -32,7 +32,8 @@ Mails uit de supportmailbox komen binnen via een geplande taak op `POST /api/pla
 (`TICKET_SLEUTEL`) die alleen tickets kan aanmaken en bijwerken. Een mailconversatie is altijd een ticket; een antwoord
 werkt het bij en heropent het als het op "wacht op klant" of "klaar" stond. De klant wordt herkend aan de
 maildomeinen of adressen bij de klant (**Beheer**). Onbekend of dubbelzinnig: klant "onbekend", rood gemarkeerd.
-Uren blijven op de pagina Invoer. Zie [docs/TICKETS.md](docs/TICKETS.md).
+Uren vul je zelf in op de pagina Invoer; daar kan je optioneel een ticket van die klant kiezen, ook meerdere
+registraties voor hetzelfde ticket. Het ticket toont het totaal. Er worden nooit automatisch uren gemaakt. Zie [docs/TICKETS.md](docs/TICKETS.md).
 
 - `src/` webapp (HTML/CSS/JS, geen build), `staticwebapp.config.json` met login en rol `eigenaar`
 - `api/` ingebouwde Azure Functions (Node 22), opslag in Azure Table Storage
