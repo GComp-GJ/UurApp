@@ -38,6 +38,16 @@
       <button class="knop tweede">Importeer klanten</button>
     </form>
 
+    <h2>Uren importeren</h2>
+    <form id="fUren" class="kaart">
+      <label>Plak de lijst (bv. uit Teamleader of Excel), met de kolomkoppen op de eerste regel
+        <textarea name="tekst" rows="6" required placeholder="Datum&#9;Van&#9;Tot&#9;…&#9;Type&#9;Bedrijfsnaam&#9;…&#9;Beschrijving&#9;Factureerbaar&#9;Gefactureerd"></textarea>
+      </label>
+      <label class="vinkje"><input type="checkbox" name="tariefUitLijst"> Uurprijs uit de lijst gebruiken (anders het tarief van het werktype)</label>
+      <button class="knop tweede">Controleren</button>
+      <div id="urenVoorbeeld"></div>
+    </form>
+
     <h2>Werktypes</h2>
     <form id="fWerktype" class="kaart">
       <input type="hidden" name="id">

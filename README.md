@@ -19,6 +19,10 @@ Uren die na het klaarzetten nog bijkomen, blijven open voor een volgende factuur
 Billit verstuurt niets; je kijkt na en verstuurt zelf. **Run** doet dat voor alle klanten van de maand, en op de
 laatste dag van de maand gebeurt het automatisch (GitHub Actions, `.github/workflows/maandrun.yml`).
 Een herhaalde aanvraag maakt geen tweede factuur (Idempotency-Key = factuur-ID). Instellen: zie docs/INSTALLATIE.md.
+**Uren importeren** (Beheer): plak een lijst uit Teamleader of Excel met kolomkoppen (Datum, Van, Tot, Type, Bedrijfsnaam,
+Beschrijving, Factureerbaar, Gefactureerd, Uurprijs). Je krijgt eerst een controle per regel (klant, werktype, omschrijving,
+dubbels) en kan ontbrekende gegevens aanvullen of regels overslaan. Standaard het tarief van het werktype.
+
 **CSV-export** per maand of alles (puntkomma, opent rechtstreeks in Excel) dient als back-up.
 
 ## Tickets

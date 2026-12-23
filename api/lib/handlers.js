@@ -8,6 +8,7 @@ const billit = require('./billit');
 const { Fout, strip, haal, tekst } = require('./hulp');
 const { leesMailAdressen } = require('./klantmatch');
 const tickets = require('./tickets');
+const urenimport = require('./urenimport');
 
 // ---------- stamdata ----------
 async function stamdata() {
@@ -170,6 +171,41 @@ async function nieuweRegistratie(b) {
     if (!dubbel) await bewaarOmschrijving({ tekst: reg.omschrijving, werktypeId: reg.werktypeId, klantId: '' });
   }
   return { status: 201, jsonBody: { id, maand, ...reg, bedragCent: regels.bedragCent(reg.afgerondeMinuten, reg.tariefCent) } };
+}
+
+// Import van uren uit een geplakte lijst. Zonder opslaan: alleen controleren (voorbeeld).
+async function importeerUren(b) {
+  const tekstIn = String((b && b.tekst) || '');
+  if (tekstIn.length > 500000) throw new Fout(400, 'De lijst is te lang.');
+  const [klanten, werktypes, alleRegs] = await Promise.all([lijst('klanten'), lijst('werktypes'), lijst('registraties')]);
+  let rijen;
+  try {
+    rijen = urenimport.verwerk({
+      tekst: tekstIn, tariefUitLijst: b.tariefUitLijst === true,
+      aanpassingen: Array.isArray(b.aanpassingen) ? b.aanpassingen : [],
+      klanten: klanten.map(strip), werktypes: werktypes.map(strip), bestaande: alleRegs.map(strip),
+    });
+  } catch (e) { throw new Fout(400, e.message); }
+  const teImporteren = rijen.filter((x) => !x.overslaan);
+  const metFout = teImporteren.filter((x) => x.fouten.length);
+  let opgeslagen = 0;
+  if (b.opslaan === true) {
+    if (metFout.length) throw new Fout(400, metFout.length + ' regel(s) hebben nog een fout. Los ze op of sla ze over.');
+    for (const x of teImporteren) {
+      const reg = { ...x.registratie, billitOrderId: x.registratie.billitOrderId || '', bron: 'import' };
+      await tabel('registraties').createEntity({ partitionKey: reg.datum.slice(0, 7), rowKey: crypto.randomUUID(), ...reg });
+      opgeslagen++;
+    }
+  }
+  const uit = rijen.map(({ registratie, ...x }) => ({
+    ...x,
+    afgerondeMinuten: registratie ? registratie.afgerondeMinuten : null,
+    tariefCent: registratie ? registratie.tariefCent : null,
+    bedragCent: registratie ? regels.bedragCent(registratie.afgerondeMinuten, registratie.tariefCent) : null,
+    factureerbaar: registratie ? registratie.factureerbaar : null,
+    status: registratie ? registratie.status : null,
+  }));
+  return { status: 200, jsonBody: { rijen: uit, teImporteren: teImporteren.length, metFout: metFout.length, opgeslagen } };
 }
 
 async function verwijderRegistratie(maand, id) {
@@ -558,6 +594,7 @@ async function behandel({ method, pad, query, body, headers, nu }) {
     await zorgVoorTabellen(); // eerst tabellen + startgegevens, ongeacht welke aanroep als eerste komt
     if (method === 'GET' && pad === 'stamdata') return await stamdata();
     if (method === 'POST' && pad === 'klanten/import') return await importeerKlanten(body);
+    if (method === 'POST' && pad === 'registraties/import') return await importeerUren(body || {});
     if (method === 'POST' && delen.length === 1 && BEWAAR[delen[0]]) return await BEWAAR[delen[0]](body || {});
     if (method === 'DELETE' && delen[0] === 'omschrijvingen' && delen.length === 2) return await verwijderOmschrijving(delen[1]);
     if (method === 'GET' && pad === 'registraties') return await registraties(query.maand);

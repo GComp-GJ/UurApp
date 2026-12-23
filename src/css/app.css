@@ -72,6 +72,14 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; margi
 #fMaand .knop { margin-bottom: 4px; }
 .totaal { font-weight: 600; margin: 0 0 10px; }
 .knop.link[hidden] { display: none; }
+textarea { font-size: .85rem; }
+.importrij { display: grid !important; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.importrij select, .importrij input:not([type=checkbox]) { min-height: 40px; font-size: .95rem; margin: 0; }
+.importrij .vinkje { margin: 0; }
+.importrij.fout { border-color: var(--fout); }
+.importrij.overgeslagen { opacity: .55; }
+.importkop { font-weight: 600; }
+.importfout { color: var(--fout); font-size: .85rem; }
 
 .balk { flex-wrap: wrap; gap: 4px 14px; }
 .balk a:first-child { margin-left: 0; }
@@ -81,3 +89,4 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; margi
 .samenvatting { margin: 8px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .factuurkop strong { min-width: 0; overflow-wrap: anywhere; }
 .maillink { display: inline-block; margin-top: 10px; color: var(--accent); font-weight: 600; }
+#fTelefoon textarea, .lijst li form.stappen textarea { font: inherit; font-size: 17px; }
