@@ -66,7 +66,7 @@ test('registratie: niet factureren, validatie', () => {
   const klant = { id: 'k1', naam: 'X', actief: true };
   const ok = { datum: '2026-12-03', van: '09:00', tot: '09:10', omschrijving: 'Mail', nietFactureren: true };
   assert.equal(r.maakRegistratie({ klant, werktype, invoer: ok }).factureerbaar, false);
-  assert.throws(() => r.maakRegistratie({ klant, werktype, invoer: { ...ok, omschrijving: '  ' } }), /omschrijving/i);
+  assert.equal(r.maakRegistratie({ klant, werktype, invoer: { ...ok, omschrijving: '  ' } }).omschrijving, ''); // niet verplicht
   assert.throws(() => r.maakRegistratie({ klant, werktype, invoer: { ...ok, datum: '2026-02-30' } }), /datum/i);
   assert.throws(() => r.maakRegistratie({ klant: { ...klant, actief: false }, werktype, invoer: ok }), /klant/i);
 });

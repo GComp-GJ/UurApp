@@ -6,13 +6,18 @@ Uren invullen op de gsm (fase 1) en per klant en maand factureren (fase 2) volge
 
 Pagina **Facturen** (`/facturen.html`):
 
-1. Kies de maand en een klant: je ziet de factuurregels per werktype en tarief (aantal = som van de per registratie afgeronde minuten).
+1. Kies de periode (een maand of een kwartaal) en een klant: je ziet de factuurregels per werktype en tarief (aantal = som van de per registratie afgeronde minuten).
 2. **Factuur klaarzetten**: de open factureerbare uren gaan naar status `klaargezet` en kunnen niet meer gewist of op een tweede factuur gezet worden.
 3. **Kopieer opdracht voor Claude** en plak die in Claude: de Billit-connector maakt er een concept van (er wordt niets verstuurd).
-4. Download de **pdf-bijlage** (datum, van, tot, duur, type werk, omschrijving; geen totalen) en koppel die in Billit aan het concept.
+4. Download de **pdf-bijlage** (titel bv. "Werkuren 1ste kwartaal 2026"; datum, van, tot, duur, type werk, omschrijving; geen totalen en geen btw-nummer) en koppel die in Billit aan het concept.
 5. Vul het factuurnummer uit Billit in en kies **Markeer als gefactureerd**. Of **Annuleer**: de uren staan dan weer open.
 
 Uren die na het klaarzetten nog bijkomen, blijven open voor een volgende factuur.
+
+**Per kwartaal**: zet bij de klant in Beheer *Facturatie* op *Per kwartaal*. De run per maand slaat die klant dan over;
+op de laatste dag van maart, juni, september en december volgt na de maandrun een kwartaalrun voor die klanten.
+Een kwartaalfactuur kan ook manueel: kies het kwartaal en zet de factuur klaar (of start de run voor het kwartaal,
+die neemt alle klanten met open uren in dat kwartaal mee).
 
 **Met de Billit-API** (als `BILLIT_API_KEY` en `BILLIT_PARTY_ID` ingesteld zijn) vervangen stap 3 tot 5 door één knop
 **Maak concept in Billit**: de factuur komt in Billit met de pdf als extra bijlage en het Billit-ID komt terug in de app.
@@ -23,7 +28,7 @@ Een herhaalde aanvraag maakt geen tweede factuur (Idempotency-Key = factuur-ID).
 Beschrijving, Factureerbaar, Gefactureerd, Uurprijs). Je krijgt eerst een controle per regel (klant, werktype, omschrijving,
 dubbels) en kan ontbrekende gegevens aanvullen of regels overslaan. Standaard het tarief van het werktype.
 
-**CSV-export** per maand of alles (puntkomma, opent rechtstreeks in Excel) dient als back-up.
+**CSV-export** per maand, per kwartaal of alles (puntkomma, opent rechtstreeks in Excel) dient als back-up.
 
 ## Tickets
 

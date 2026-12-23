@@ -47,6 +47,7 @@ async function bewaarKlant(b) {
     btwNummer: tekst(b.btwNummer, 'Btw-nummer', 30),
     adres: tekst(b.adres, 'Adres', 300),
     standaardWerktypeId, actief: b.actief !== false,
+    facturatie: b.facturatie === 'kwartaal' ? 'kwartaal' : 'maand',
     billitPartyId: (bestaand && bestaand.billitPartyId) || '',
     // Niet meegestuurd (bv. een oude pagina in de cache): houden wat er staat.
     mailAdressen: b.mailAdressen === undefined ? (bestaand && bestaand.mailAdressen) || '' : mailAdressen(b.mailAdressen),
@@ -166,7 +167,7 @@ async function nieuweRegistratie(b) {
   const id = crypto.randomUUID();
   await tabel('registraties').createEntity({ partitionKey: maand, rowKey: id, ...reg, billitOrderId: '' });
 
-  if (b.bewaarOmschrijving === true) {
+  if (b.bewaarOmschrijving === true && reg.omschrijving) {
     const bestaand = await lijst('omschrijvingen');
     const dubbel = bestaand.some((o) => o.tekst === reg.omschrijving && o.werktypeId === reg.werktypeId);
     if (!dubbel) await bewaarOmschrijving({ tekst: reg.omschrijving, werktypeId: reg.werktypeId, klantId: '' });
@@ -222,17 +223,35 @@ async function verwijderRegistratie(maand, id) {
 // Statussen van een registratie: open -> klaargezet (op een factuur) -> gefactureerd.
 // Een factuur: klaargezet -> gefactureerd, of klaargezet -> geannuleerd (uren weer open).
 const AFZENDER = () => process.env.AFZENDER || 'G-Comp BV';
+// Een periode is een maand (JJJJ-MM) of een kwartaal (JJJJ-Q1 tot JJJJ-Q4).
+// Facturen en runs staan per periode; registraties blijven per maand opgeslagen.
+const KWARTAAL = /^(\d{4})-Q([1-4])$/;
+const isKwartaal = (p) => KWARTAAL.test(p || '');
+const maandenVan = (p) => {
+  const m = KWARTAAL.exec(p);
+  if (!m) return [p];
+  return [1, 2, 3].map((i) => m[1] + '-' + String((Number(m[2]) - 1) * 3 + i).padStart(2, '0'));
+};
+const kwartaalVan = (maand) => maand.slice(0, 4) + '-Q' + Math.ceil(Number(maand.slice(5, 7)) / 3);
+const RANG = ['1ste', '2de', '3de', '4de'];
 const maandNaam = (maand) => new Date(maand + '-01T12:00:00Z').toLocaleDateString('nl-BE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const titelVoor = (maand) => 'Werkuren ' + maandNaam(maand);
+const periodeNaam = (p) => {
+  const m = KWARTAAL.exec(p);
+  return m ? RANG[Number(m[2]) - 1] + ' kwartaal ' + m[1] : maandNaam(p);
+};
+const titelVoor = (p) => 'Werkuren ' + periodeNaam(p);
 const getal = (n) => new Intl.NumberFormat('nl-BE', { maximumFractionDigits: 2 }).format(n);
 const euro = (cent) => new Intl.NumberFormat('nl-BE', { style: 'currency', currency: 'EUR' }).format(cent / 100).replace(/\s/g, ' ');
 
-function controleerMaand(maand) {
-  if (!MAAND.test(maand || '')) throw new Fout(400, 'Parameter maand moet JJJJ-MM zijn.');
-  return maand;
+function controleerMaand(p) {
+  if (!MAAND.test(p || '') && !isKwartaal(p)) throw new Fout(400, 'Parameter maand moet JJJJ-MM of JJJJ-Q1 tot JJJJ-Q4 zijn.');
+  return p;
 }
 
-const regsVanMaand = async (maand) => lijst('registraties', `PartitionKey eq '${maand}'`);
+const regsVanMaand = async (p) => (await Promise.all(maandenVan(p).map((m) => lijst('registraties', `PartitionKey eq '${m}'`)))).flat();
+// Verwijzing naar een registratie op een factuur: "JJJJ-MM/id" (oudere facturen: alleen id, in de maand van de factuur).
+const regRef = (e) => e.partitionKey + '/' + e.rowKey;
+const leesRef = (f, ref) => (ref.includes('/') ? ref.split('/') : [f.maand, ref]);
 const factuurUit = (e) => {
   const f = strip(e);
   return { ...f, maand: e.partitionKey, registratieIds: JSON.parse(f.registratieIds || '[]'), regels: JSON.parse(f.regels || '[]') };
@@ -277,6 +296,7 @@ async function facturatie(maand, klantId) {
     return {
       klantId: k.klantId,
       klantNaam: (klant && klant.naam) || k.klantNaam,
+      facturatie: (klant && klant.facturatie) || 'maand',
       billitPartyId: (klant && klant.billitPartyId) || '',
       openFactureerbaar: open.filter((r) => r.factureerbaar).length,
       nietFactureerbaar: k.registraties.filter((r) => !r.factureerbaar).length,
@@ -298,15 +318,16 @@ async function facturatie(maand, klantId) {
   return {
     status: 200,
     jsonBody: {
-      maand, titel: alles ? 'Openstaand, alle maanden' : titelVoor(maand), klanten: uit, facturen: fl, totaal,
+      maand, titel: alles ? 'Openstaand, alle maanden' : titelVoor(maand), kwartaal: isKwartaal(maand), klanten: uit, facturen: fl, totaal,
       runs: klantId || alles ? undefined : await runs(maand), billit: billitStatus,
     },
   };
 }
 
-async function zetRegistratiesTerug(maand, ids, velden) {
-  for (const id of ids) {
-    await tabel('registraties').updateEntity({ partitionKey: maand, rowKey: id, ...velden }, 'Merge', { etag: '*' });
+async function zetRegistratiesTerug(f, refs, velden) {
+  for (const ref of refs) {
+    const [pk, id] = leesRef(f, ref);
+    await tabel('registraties').updateEntity({ partitionKey: pk, rowKey: id, ...velden }, 'Merge', { etag: '*' });
   }
 }
 
@@ -317,10 +338,10 @@ async function zetFactuurKlaar(b) {
   const bestaande = (await lijst('facturen', `PartitionKey eq '${maand}'`))
     .find((f) => f.klantId === klant.id && f.status === 'klaargezet');
   if (bestaande) {
-    throw new Fout(409, 'Er staat al een factuur klaar voor ' + klant.naam + ' (' + maand + '). Rond die eerst af of annuleer ze.');
+    throw new Fout(409, 'Er staat al een factuur klaar voor ' + klant.naam + ' (' + periodeNaam(maand) + '). Rond die eerst af of annuleer ze.');
   }
   const open = (await regsVanMaand(maand)).filter((e) => e.klantId === klant.id && e.status === 'open' && e.factureerbaar);
-  if (!open.length) throw new Fout(400, 'Geen open factureerbare uren voor ' + klant.naam + ' in ' + maand + '.');
+  if (!open.length) throw new Fout(400, 'Geen open factureerbare uren voor ' + klant.naam + ' in ' + periodeNaam(maand) + '.');
 
   const id = crypto.randomUUID();
   const r = regels.factuurRegels(open);
@@ -328,7 +349,7 @@ async function zetFactuurKlaar(b) {
   const factuur = {
     partitionKey: maand, rowKey: id, klantId: klant.id, klantNaam: klant.naam, titel: titelVoor(maand),
     status: 'klaargezet', aangemaakt: new Date().toISOString(), billitReferentie: '',
-    registratieIds: JSON.stringify(open.map((e) => e.rowKey)), regels: JSON.stringify(r), ...totalen,
+    registratieIds: JSON.stringify(open.map(regRef)), regels: JSON.stringify(r), ...totalen,
   };
   await tabel('facturen').createEntity(factuur);
 
@@ -338,12 +359,12 @@ async function zetFactuurKlaar(b) {
   try {
     for (const e of open) {
       await tabel('registraties').updateEntity(
-        { partitionKey: maand, rowKey: e.rowKey, status: 'klaargezet', factuurId: id }, 'Merge', { etag: e.etag },
+        { partitionKey: e.partitionKey, rowKey: e.rowKey, status: 'klaargezet', factuurId: id }, 'Merge', { etag: e.etag },
       );
-      gedaan.push(e.rowKey);
+      gedaan.push(regRef(e));
     }
   } catch (fout) {
-    await zetRegistratiesTerug(maand, gedaan, { status: 'open', factuurId: '' });
+    await zetRegistratiesTerug({ maand }, gedaan, { status: 'open', factuurId: '' });
     await tabel('facturen').deleteEntity(maand, id);
     if (fout.statusCode === 412 || fout.statusCode === 404) {
       throw new Fout(409, 'Registraties werden intussen gewijzigd. Vernieuw de pagina en probeer opnieuw.');
@@ -365,9 +386,10 @@ async function haalFactuur(maand, id) {
 
 async function registratiesVan(f) {
   const uit = [];
-  for (const id of f.registratieIds) {
-    const r = await haal('registraties', f.maand, id);
-    if (r) uit.push({ ...r, maand: f.maand });
+  for (const ref of f.registratieIds) {
+    const [pk, id] = leesRef(f, ref);
+    const r = await haal('registraties', pk, id);
+    if (r) uit.push({ ...r, maand: pk });
   }
   return uit.sort((a, b) => (a.datum + a.van).localeCompare(b.datum + b.van));
 }
@@ -396,7 +418,7 @@ async function markeerGefactureerd(maand, id, b) {
   if (!ref) throw new Fout(400, 'Vul het factuurnummer of de referentie uit Billit in.');
   if (f.status === 'gefactureerd') return factuurDetail(maand, id);
   if (!MAG_MANUEEL_GEFACTUREERD.includes(f.status)) throw new Fout(409, 'Deze factuur kan niet manueel op gefactureerd (status: ' + f.status + ').');
-  await zetRegistratiesTerug(maand, f.registratieIds, { status: 'gefactureerd', billitOrderId: ref });
+  await zetRegistratiesTerug(f, f.registratieIds, { status: 'gefactureerd', billitOrderId: ref });
   await tabel('facturen').updateEntity({ partitionKey: maand, rowKey: id, status: 'gefactureerd', billitReferentie: ref, laatsteFout: '', gefactureerdOp: new Date().toISOString() }, 'Merge', { etag: '*' });
   return factuurDetail(maand, id);
 }
@@ -404,7 +426,7 @@ async function markeerGefactureerd(maand, id, b) {
 async function annuleerFactuur(maand, id) {
   const f = await haalFactuur(maand, id);
   if (!MAG_ANNULEREN.includes(f.status)) throw new Fout(409, 'Deze factuur kan niet geannuleerd worden (status: ' + f.status + ').');
-  await zetRegistratiesTerug(maand, f.registratieIds, { status: 'open', factuurId: '', billitOrderId: '' });
+  await zetRegistratiesTerug(f, f.registratieIds, { status: 'open', factuurId: '', billitOrderId: '' });
   await tabel('facturen').updateEntity({ partitionKey: maand, rowKey: id, status: 'geannuleerd' }, 'Merge', { etag: '*' });
   return factuurDetail(maand, id);
 }
@@ -420,7 +442,7 @@ async function bouwPdf(f) {
   const klant = await haal('klanten', 'klant', f.klantId);
   const registraties = await registratiesVan(f);
   const pdf = maakBijlage({
-    titel: f.titel, klantNaam: f.klantNaam, klantBtw: klant && klant.btwNummer, afzender: AFZENDER(), registraties,
+    titel: f.titel, klantNaam: f.klantNaam, afzender: AFZENDER(), registraties,
   });
   const bestandsnaam = ('Bijlage ' + f.klantNaam + ' ' + f.maand).normalize('NFD').replace(/[^A-Za-z0-9 _-]/g, '').trim().replace(/\s+/g, '_') + '.pdf';
   return { pdf, bestandsnaam, klant };
@@ -458,7 +480,7 @@ async function stuurNaarBillit(maand, id, factuurdatum) {
       factuurdatum: factuurdatum || vandaagBrussel(),
     });
     const ref = String(orderId);
-    await zetRegistratiesTerug(maand, f.registratieIds, { status: 'gefactureerd', billitOrderId: ref });
+    await zetRegistratiesTerug(f, f.registratieIds, { status: 'gefactureerd', billitOrderId: ref });
     await zetFactuur(maand, id, {
       status: 'inBillit', billitOrderId: ref, billitReferentie: ref, laatsteFout: '',
       gefactureerdOp: new Date().toISOString(), billitOmgeving: billit.isSandbox() ? 'sandbox' : 'productie',
@@ -472,10 +494,16 @@ async function stuurNaarBillit(maand, id, factuurdatum) {
 }
 
 // Een run: voor elke klant met open factureerbare uren (of een klaargezette factuur) een factuur in Billit.
-async function maandrun(maand, bron, factuurdatum) {
+// Een run per maand slaat klanten over die per kwartaal gefactureerd worden; die komen in de kwartaalrun.
+// De geplande kwartaalrun doet alleen die kwartaalklanten; een manuele kwartaalrun doet iedereen met open uren.
+async function maandrun(maand, bron, factuurdatum, { alleenKwartaalklanten = false } = {}) {
   controleerMaand(maand);
   billit.config();
-  const regs = (await regsVanMaand(maand)).filter((e) => e.status === 'open' && e.factureerbaar);
+  const kwartaalKlanten = new Set((await lijst('klanten')).filter((k) => k.facturatie === 'kwartaal').map((k) => k.rowKey));
+  const doen = (klantId) => (isKwartaal(maand) ? !alleenKwartaalklanten || kwartaalKlanten.has(klantId) : !kwartaalKlanten.has(klantId));
+  const alleRegs = (await regsVanMaand(maand)).filter((e) => e.status === 'open' && e.factureerbaar);
+  const regs = alleRegs.filter((e) => doen(e.klantId));
+  const overgeslagen = [...new Set(alleRegs.filter((e) => !doen(e.klantId)).map((e) => e.klantNaam))];
   const facturen = (await lijst('facturen', `PartitionKey eq '${maand}'`)).filter((f) => f.status === 'klaargezet');
   const klantIds = [...new Set([...regs.map((e) => e.klantId), ...facturen.map((f) => f.klantId)])];
   const resultaat = [];
@@ -495,10 +523,10 @@ async function maandrun(maand, bron, factuurdatum) {
   const run = {
     partitionKey: maand, rowKey: new Date().toISOString().replace(/[:.]/g, '-'), bron, factuurdatum,
     aantalOk: resultaat.filter((r) => r.ok).length, aantalFout: resultaat.filter((r) => !r.ok).length,
-    resultaat: JSON.stringify(resultaat),
+    resultaat: JSON.stringify(resultaat), overgeslagen: JSON.stringify(overgeslagen),
   };
   await tabel('runs').createEntity(run);
-  return { maand, bron, factuurdatum, aantalOk: run.aantalOk, aantalFout: run.aantalFout, resultaat };
+  return { maand, bron, factuurdatum, aantalOk: run.aantalOk, aantalFout: run.aantalFout, resultaat, overgeslagen };
 }
 
 async function manueleRun(b) {
@@ -508,17 +536,22 @@ async function manueleRun(b) {
 }
 
 // Geplande run (GitHub Actions, elke avond van dag 28 tot 31): doet alleen iets op de laatste dag van de maand.
+// Op de laatste dag van maart, juni, september en december volgt ook de kwartaalrun.
 async function geplandeRun(nu = new Date()) {
   const vandaag = vandaagBrussel(nu);
   const morgen = vandaagBrussel(new Date(nu.getTime() + 24 * 3600 * 1000));
   if (morgen.slice(8) !== '01') return { status: 200, jsonBody: { overgeslagen: true, reden: vandaag + ' is niet de laatste dag van de maand.' } };
-  const r = await maandrun(vandaag.slice(0, 7), 'gepland', vandaag);
-  return { status: r.aantalFout ? 207 : 200, jsonBody: r };
+  const maand = vandaag.slice(0, 7);
+  const r = await maandrun(maand, 'gepland', vandaag);
+  if (Number(maand.slice(5)) % 3 !== 0) return { status: r.aantalFout ? 207 : 200, jsonBody: r };
+  const k = await maandrun(kwartaalVan(maand), 'gepland', vandaag, { alleenKwartaalklanten: true });
+  return { status: r.aantalFout || k.aantalFout ? 207 : 200, jsonBody: { ...r, kwartaal: k } };
 }
 
 async function runs(maand) {
   controleerMaand(maand);
-  const lijstRuns = (await lijst('runs', `PartitionKey eq '${maand}'`)).map((e) => ({ ...strip(e), resultaat: JSON.parse(e.resultaat || '[]') }));
+  const lijstRuns = (await lijst('runs', `PartitionKey eq '${maand}'`))
+    .map((e) => ({ ...strip(e), resultaat: JSON.parse(e.resultaat || '[]'), overgeslagen: JSON.parse(e.overgeslagen || '[]') }));
   lijstRuns.sort((a, b) => b.id.localeCompare(a.id));
   return lijstRuns;
 }

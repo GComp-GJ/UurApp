@@ -99,12 +99,11 @@ function verwerk({ tekst, tariefUitLijst, aanpassingen = [], klanten, werktypes,
     }
     if (!werktype) fouten.push(bronType ? 'Type "' + bronType + '" niet herkend: kies een werktype.' : 'Geen type in de lijst: kies een werktype.');
     const omschrijving = String(a.omschrijving != null ? a.omschrijving : cel(r, 'omschrijving')).trim();
-    if (!omschrijving) fouten.push('Omschrijving ontbreekt.');
     const datum = datumIso(cel(r, 'datum'));
     const van = tijd(cel(r, 'van'));
     const tot = tijd(cel(r, 'tot'));
     let reg = null;
-    if (klant && werktype && omschrijving) {
+    if (klant && werktype) {
       try {
         reg = regels.maakRegistratie({
           klant: { ...klant, actief: true }, werktype: { ...werktype, actief: true },

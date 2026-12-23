@@ -88,12 +88,11 @@ const duurTekst = (min) => Math.floor(min / 60) + 'u' + String(min % 60).padStar
  * @param {object} p
  * @param {string} p.titel        bv. "Werkuren december 2026"
  * @param {string} p.klantNaam
- * @param {string} [p.klantBtw]
  * @param {string} [p.afzender]   bv. "G-Comp BV"
  * @param {Array}  p.registraties {datum, van, tot, afgerondeMinuten, werktypeNaam, omschrijving}
  * @returns {Buffer}
  */
-function maakBijlage({ titel, klantNaam, klantBtw, afzender, registraties }) {
+function maakBijlage({ titel, klantNaam, afzender, registraties }) {
   const rijen = [...registraties]
     .sort((a, b) => (a.datum + a.van).localeCompare(b.datum + b.van))
     .map((r) => {
@@ -126,7 +125,7 @@ function maakBijlage({ titel, klantNaam, klantBtw, afzender, registraties }) {
     if (paginas.length === 1) {
       tekst(MARGE, y - 14, 'Bijlage bij factuur: ' + titel, true, 14);
       y -= 32;
-      tekst(MARGE, y, 'Klant: ' + klantNaam + (klantBtw ? ' (' + klantBtw + ')' : ''), false, 10);
+      tekst(MARGE, y, 'Klant: ' + klantNaam, false, 10);
       y -= 14;
       if (afzender) { tekst(MARGE, y, 'Van: ' + afzender, false, 10); y -= 14; }
       tekst(MARGE, y, 'Overzicht van de gefactureerde prestaties.', false, 10);

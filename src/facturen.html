@@ -20,14 +20,14 @@
 
     <form id="fMaand" class="kaart">
       <div class="rij2">
-        <label>Maand <select id="maand"></select></label>
+        <label>Periode <select id="maand"></select></label>
         <label>Klant <select id="klantKeuze"><option value="">Alle klanten</option></select></label>
       </div>
       <p id="billitStatus" class="voorbeeld"></p>
-      <button id="run" type="button" class="knop">Run: alle klanten van deze maand naar Billit</button>
-      <p class="voorbeeld">De run gebeurt ook automatisch op de laatste dag van de maand. Billit verstuurt niets: je kijkt elke factuur na en verstuurt ze zelf in Billit.</p>
+      <button id="run" type="button" class="knop">Run: alle klanten naar Billit</button>
+      <p class="voorbeeld">De run gebeurt ook automatisch op de laatste dag van de maand, en voor klanten die per kwartaal gefactureerd worden op de laatste dag van het kwartaal. Billit verstuurt niets: je kijkt elke factuur na en verstuurt ze zelf in Billit.</p>
       <details id="runsBlok" hidden>
-        <summary>Runs van deze maand</summary>
+        <summary>Runs van deze periode</summary>
         <ul id="lRuns" class="lijst" style="margin-top:8px"></ul>
       </details>
     </form>
@@ -48,13 +48,13 @@
     </section>
 
     <div id="factuurBlok">
-      <h2>Facturen deze maand</h2>
+      <h2 id="factuurKop">Facturen deze periode</h2>
       <ul id="lFacturen" class="lijst"></ul>
     </div>
 
     <h2>Export</h2>
     <div class="rij2">
-      <a id="csvMaand" class="knop tweede link" href="#">CSV deze maand</a>
+      <a id="csvMaand" class="knop tweede link" href="#">CSV deze periode</a>
       <a id="csvAlles" class="knop tweede link" href="/api/export?maand=alles">CSV alles</a>
     </div>
   </main>

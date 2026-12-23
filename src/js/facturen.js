@@ -15,19 +15,31 @@
 
   const isAlles = () => $('maand').value === 'alles';
 
-  // Gewone keuzelijst (werkt in elke browser): deze maand en 12 maanden terug, plus "alle maanden".
+  const RANG = ['1ste', '2de', '3de', '4de'];
+  const periodeLabel = () => $('maand').selectedOptions[0].textContent;
+
+  // Gewone keuzelijst (werkt in elke browser): deze maand en 12 maanden terug,
+  // dit kwartaal en 4 kwartalen terug, plus "alle maanden".
   function vulMaanden() {
-    const opties = [];
+    const maanden = el('optgroup'); maanden.label = 'Maand';
     const d = new Date(); d.setDate(1);
     for (let i = 0; i <= 12; i++) {
-      const waarde = d.toLocaleDateString('sv-SE').slice(0, 7);
-      const tekst = d.toLocaleDateString('nl-BE', { month: 'long', year: 'numeric' });
-      const o = el('option', tekst); o.value = waarde; opties.push(o);
+      const o = el('option', d.toLocaleDateString('nl-BE', { month: 'long', year: 'numeric' }));
+      o.value = d.toLocaleDateString('sv-SE').slice(0, 7);
+      maanden.append(o);
       d.setMonth(d.getMonth() - 1);
     }
+    const kwartalen = el('optgroup'); kwartalen.label = 'Kwartaal';
+    const nu = new Date();
+    let jaar = nu.getFullYear(); let k = Math.floor(nu.getMonth() / 3) + 1;
+    for (let i = 0; i <= 4; i++) {
+      const o = el('option', RANG[k - 1] + ' kwartaal ' + jaar); o.value = jaar + '-Q' + k;
+      kwartalen.append(o);
+      k -= 1; if (!k) { k = 4; jaar -= 1; }
+    }
     const alle = el('option', 'Alle maanden'); alle.value = 'alles';
-    $('maand').replaceChildren(...opties, alle);
-    $('maand').value = opties[0].value;
+    $('maand').replaceChildren(maanden, kwartalen, alle);
+    $('maand').value = maanden.firstChild.value;
   }
 
   async function vulKlanten() {
@@ -47,7 +59,7 @@
       ? 'Totaal: ' + uren(t.minuten / 60) + ' · ' + Api.euro(t.exclCent) + ' excl. btw (' + Api.euro(t.inclCent) + ' incl.) bij ' + t.klanten + (t.klanten === 1 ? ' klant' : ' klanten')
       : 'Niets openstaand.';
     const rijen = overzicht.klanten.filter((k) => k.openFactureerbaar || (!isAlles() && (k.klaargezet || k.gefactureerd || k.nietFactureerbaar)));
-    if (!rijen.length) return leeg(ul, isAlles() ? 'Geen openstaande uren.' : 'Geen uren in deze maand.');
+    if (!rijen.length) return leeg(ul, isAlles() ? 'Geen openstaande uren.' : 'Geen uren in deze periode.');
     ul.replaceChildren(...rijen.map((k) => {
       const li = el('li');
       const links = el('div');
@@ -57,6 +69,7 @@
       if (k.klaargezet) delen.push(k.klaargezet + ' klaargezet');
       if (k.gefactureerd) delen.push(k.gefactureerd + ' gefactureerd');
       if (k.nietFactureerbaar) delen.push(k.nietFactureerbaar + ' gratis');
+      if (k.facturatie === 'kwartaal') delen.push('per kwartaal');
       if (!k.billitPartyId) delen.push('geen Billit-ID');
       links.append(titel, el('div', delen.join(' · '), 'meta'));
       li.append(links, knop('Bekijk', () => { $('klantKeuze').value = k.klantId; kiesKlant(k.klantId); }));
@@ -95,7 +108,7 @@
       const datum = isAlles() ? new Date(r.datum + 'T00:00').toLocaleDateString('nl-BE') : datumKort(r.datum);
       const t = el('div', datum + ' ' + r.van + '–' + r.tot + ' · ' + Api.duur(r.afgerondeMinuten));
       if (!r.factureerbaar) t.append(el('span', 'gratis', 'gratis'));
-      links.append(t, el('div', r.werktypeNaam + ' · ' + r.omschrijving, 'meta'));
+      links.append(t, el('div', [r.werktypeNaam, r.omschrijving].filter(Boolean).join(' · '), 'meta'));
       li.append(links, el('span', STATUS[r.status] || r.status, 'etiket ' + r.status));
       return li;
     }));
@@ -104,7 +117,7 @@
 
   function toonFacturen() {
     const ul = $('lFacturen');
-    if (!overzicht.facturen.length) return leeg(ul, 'Nog geen facturen voor deze maand.');
+    if (!overzicht.facturen.length) return leeg(ul, 'Nog geen facturen voor deze periode.');
     ul.replaceChildren(...overzicht.facturen.map((f) => {
       const li = el('li', null, 'factuur');
       const kop = el('div', null, 'factuurkop');
@@ -197,12 +210,14 @@
   async function laad() {
     const maand = $('maand').value;
     $('csvMaand').href = '/api/export?maand=' + maand;
-    $('csvMaand').textContent = isAlles() ? 'CSV alle maanden' : 'CSV deze maand';
+    $('csvMaand').textContent = isAlles() ? 'CSV alle maanden' : 'CSV ' + periodeLabel();
     $('csvAlles').hidden = isAlles();
     overzicht = await Api.get('facturatie?maand=' + maand);
     toonKlanten();
     $('factuurBlok').hidden = isAlles();
     if (!isAlles()) toonFacturen();
+    $('run').textContent = 'Run: alle klanten van ' + periodeLabel() + ' naar Billit';
+    $('factuurKop').textContent = 'Facturen ' + periodeLabel();
     toonBillit();
     if (gekozenKlant) await kiesKlant(gekozenKlant); else toonDetail(null);
   }
@@ -220,7 +235,8 @@
       const links = el('div');
       links.append(el('div', new Date(r.id.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z$/, 'T$1:$2:$3.$4Z')).toLocaleString('nl-BE') + ' · ' + r.bron),
         el('div', r.aantalOk + ' gelukt, ' + r.aantalFout + ' mislukt' +
-          (r.resultaat.filter((x) => !x.ok).map((x) => ' · ' + x.klantNaam + ': ' + x.fout).join('')), 'meta'));
+          (r.resultaat.filter((x) => !x.ok).map((x) => ' · ' + x.klantNaam + ': ' + x.fout).join('')) +
+          (r.overgeslagen && r.overgeslagen.length ? ' · per kwartaal, overgeslagen: ' + r.overgeslagen.join(', ') : ''), 'meta'));
       li.append(links);
       return li;
     }));
@@ -228,14 +244,16 @@
 
   $('run').addEventListener('click', async () => {
     const maand = $('maand').value;
-    if (!confirm('Voor alle klanten met open uren in ' + maand + ' een concept in Billit maken?')) return;
+    const extra = maand.includes('-Q') ? '' : '\nKlanten die per kwartaal gefactureerd worden, worden overgeslagen.';
+    if (!confirm('Voor alle klanten met open uren in ' + periodeLabel() + ' een concept in Billit maken?' + extra)) return;
     const b = $('run'); b.disabled = true;
     try {
       const r = await Api.post('facturatie/run', { maand });
       await laad();
-      const tekst = r.aantalOk + ' concept(en) in Billit, ' + r.aantalFout + ' mislukt.';
+      const tekst = r.aantalOk + ' concept(en) in Billit, ' + r.aantalFout + ' mislukt.' +
+        (r.overgeslagen && r.overgeslagen.length ? ' Per kwartaal, overgeslagen: ' + r.overgeslagen.join(', ') + '.' : '');
       if (r.aantalFout) Api.toonFout(melding, new Error(tekst + ' ' + r.resultaat.filter((x) => !x.ok).map((x) => x.klantNaam + ': ' + x.fout).join(' · ')));
-      else Api.toonOk(melding, r.resultaat.length ? tekst : 'Geen open uren in deze maand.');
+      else Api.toonOk(melding, r.resultaat.length || (r.overgeslagen && r.overgeslagen.length) ? tekst : 'Geen open uren in deze periode.');
     } catch (e) { Api.toonFout(melding, e); }
     finally { b.disabled = false; melding.scrollIntoView({ behavior: 'smooth' }); }
   });
@@ -245,7 +263,7 @@
     try {
       await Api.post('facturen', { maand: $('maand').value, klantId: gekozenKlant });
       await laad();
-      Api.toonOk(melding, 'Factuur klaargezet. Volg de stappen onder "Facturen deze maand".');
+      Api.toonOk(melding, 'Factuur klaargezet. Volg de stappen onder "' + $('factuurKop').textContent + '".');
       $('lFacturen').scrollIntoView({ behavior: 'smooth' });
     } catch (e) { Api.toonFout(melding, e); melding.scrollIntoView({ behavior: 'smooth' }); }
     finally { b.disabled = false; }
