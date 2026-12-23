@@ -18,7 +18,7 @@ function inhoud(buf) {
 }
 
 test('pdf is geldig opgebouwd met kolommen en zonder totalen', () => {
-  const pdf = maakBijlage({ titel: 'Werkuren december 2026', klantNaam: 'Orange Immo', klantBtw: 'BE0880817012', afzender: 'G-Comp BV', registraties: [reg(1, 'Probleem printer')] });
+  const pdf = maakBijlage({ titel: 'Werkuren 4de kwartaal 2026', klantNaam: 'Orange Immo', afzender: 'G-Comp BV', registraties: [reg(1, 'Probleem printer')] });
   const { s, tekst } = inhoud(pdf);
   assert.ok(s.startsWith('%PDF-1.4'));
   assert.ok(s.trimEnd().endsWith('%%EOF'));
@@ -27,10 +27,11 @@ test('pdf is geldig opgebouwd met kolommen en zonder totalen', () => {
   assert.ok(s.slice(start).startsWith('xref'));
   const offsets = [...s.slice(start).matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
   offsets.forEach((o, i) => assert.ok(s.slice(o).startsWith(`${i + 1} 0 obj`), 'object ' + (i + 1)));
-  for (const kop of ['(Datum)', '(Van)', '(Tot)', '(Duur*)', '(Type werk)', '(Omschrijving)', '(02/12/2026)', '(1u15)', '(Probleem printer)']) {
+  for (const kop of ['(Bijlage bij factuur: Werkuren 4de kwartaal 2026)', '(Klant: Orange Immo)', '(* Duur afgerond per begonnen kwartier.)', '(Datum)', '(Van)', '(Tot)', '(Duur*)', '(Type werk)', '(Omschrijving)', '(02/12/2026)', '(1u15)', '(Probleem printer)']) {
     assert.ok(tekst.includes(kop), kop);
   }
   assert.ok(!/totaal/i.test(tekst), 'geen totalen in de bijlage');
+  assert.ok(!/BE0|btw/i.test(tekst), 'geen btw-nummer van de klant');
 });
 
 test('lange lijsten lopen over meerdere pagina’s met paginanummer', () => {
