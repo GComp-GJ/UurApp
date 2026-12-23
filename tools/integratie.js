@@ -339,6 +339,54 @@ const EIGENAAR = principal(['eigenaar']);
       r = await behandel({ method: 'POST', pad: 'planning/maandrun', headers: sleutel, query: {}, nu: new Date('2026-12-31T23:30:00Z') });
       assert.equal(r.jsonBody.overgeslagen, true);
       stap('geplande run: niets op 30/12, wel op 31/12 (Belgische tijd), factuurdatum = laatste dag');
+
+      // Kwartaal: 31/12 is ook het einde van Q4. De geplande kwartaalrun doet alleen klanten per kwartaal (nog geen).
+      let q4 = (await roep('GET', 'facturatie', { query: { maand: '2026-Q4' } })).jsonBody;
+      assert.equal(q4.titel, 'Werkuren 4de kwartaal 2026'); assert.equal(q4.kwartaal, true);
+      assert.equal(q4.facturen.length, 0); assert.equal(q4.runs.length, 1);
+      assert.deepEqual(q4.runs[0].overgeslagen.sort(), ['Orange Beheer', 'Orange Immo']);
+
+      const ob2 = (await roep('GET', 'stamdata')).jsonBody.klanten.find((k) => k.id === 'orange-beheer');
+      r = await roep('POST', 'klanten', { body: { ...ob2, facturatie: 'kwartaal' } });
+      assert.equal(r.status, 200); assert.equal(r.jsonBody.facturatie, 'kwartaal'); assert.equal(r.jsonBody.billitPartyId, ob2.billitPartyId || '');
+      r = await behandel({ method: 'POST', pad: 'planning/maandrun', headers: sleutel, query: {}, nu: new Date('2026-12-31T18:00:00Z') });
+      assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+      assert.equal(r.jsonBody.aantalOk, 0); assert.equal(r.jsonBody.kwartaal.aantalOk, 1);
+      assert.deepEqual(r.jsonBody.kwartaal.overgeslagen, ['Orange Immo']);
+      q4 = (await roep('GET', 'facturatie', { query: { maand: '2026-Q4' } })).jsonBody;
+      const fq = q4.facturen.find((x) => x.klantId === 'orange-beheer');
+      assert.equal(fq.titel, 'Werkuren 4de kwartaal 2026');
+      assert.equal(billitAanvragen.at(-1).body.OrderTitle, 'Werkuren 4de kwartaal 2026');
+      r = await roep('GET', `facturen/2026-Q4/${fq.id}`);
+      assert.deepEqual(r.jsonBody.registraties.map((x) => [x.maand, x.status]), [['2026-11', 'gefactureerd']]);
+      r = await roep('POST', `facturen/2026-Q4/${fq.id}/annuleer`, { body: {} });
+      assert.equal(r.status, 200);
+      assert.equal((await roep('GET', 'registraties', { query: { maand: '2026-11' } })).jsonBody[0].status, 'open');
+      stap('geplande run op 31/12: kwartaalrun voor klanten per kwartaal, factuur met uren uit andere maanden');
+
+      await roep('POST', 'registraties', { body: { klantId: 'orange-beheer', werktypeId: 'onsite-1', datum: '2027-01-10', van: '09:00', tot: '10:00', omschrijving: 'Januari' } });
+      await roep('POST', 'registraties', { body: { klantId: 'orange-immo', werktypeId: 'onsite-1', datum: '2027-01-11', van: '09:00', tot: '10:00', omschrijving: 'Januari' } });
+      r = await roep('POST', 'facturatie/run', { body: { maand: '2027-01' } });
+      assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+      assert.deepEqual(r.jsonBody.resultaat.map((x) => x.klantNaam), ['Orange Immo']);
+      assert.deepEqual(r.jsonBody.overgeslagen, ['Orange Beheer']);
+      r = await roep('GET', 'facturatie', { query: { maand: '2027-01' } });
+      assert.equal(r.jsonBody.klanten.find((k) => k.klantId === 'orange-beheer').facturatie, 'kwartaal');
+      assert.deepEqual(r.jsonBody.runs[0].overgeslagen, ['Orange Beheer']);
+      stap('maandrun slaat klanten over die per kwartaal gefactureerd worden');
+
+      r = await roep('POST', 'facturen', { body: { maand: '2026-Q4', klantId: 'orange-beheer' } });
+      assert.equal(r.status, 201, JSON.stringify(r.jsonBody));
+      assert.equal(r.jsonBody.registraties.length, 1); assert.equal(r.jsonBody.registraties[0].status, 'klaargezet');
+      r = await roep('GET', `facturen/2026-Q4/${r.jsonBody.id}/pdf`);
+      assert.equal(r.status, 200); assert.match(r.headers['content-disposition'], /Bijlage_Orange_Beheer_2026-Q4\.pdf/);
+      r = await roep('POST', 'facturen', { body: { maand: '2027-Q1', klantId: 'orange-immo' } });
+      assert.equal(r.status, 400); assert.match(r.jsonBody.fout, /1ste kwartaal 2027/);
+      r = await roep('GET', 'facturatie', { query: { maand: '2026-Q5' } });
+      assert.equal(r.status, 400);
+      r = await roep('GET', 'export', { query: { maand: '2027-Q1' } });
+      assert.equal(r.status, 200); assert.equal(r.body.toString('utf8').trim().split('\n').length, 3);
+      stap('kwartaal manueel klaarzetten, pdf en export per kwartaal; ongeldig kwartaal geweigerd');
     } finally {
       nep.close();
       for (const k of ['BILLIT_API_KEY', 'BILLIT_PARTY_ID', 'BILLIT_API_URL', 'PLANNING_SLEUTEL']) delete process.env[k];

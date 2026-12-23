@@ -8,8 +8,8 @@
     klanten: {
       form: 'fKlant', lijst: 'lKlant',
       titel: (k) => k.naam + (k.actief ? '' : ' (inactief)'),
-      meta: (k) => [naamVan(data.werktypes, k.standaardWerktypeId) || 'geen standaardtype', k.btwNummer].filter(Boolean).join(' · '),
-      naarForm: (k) => ({ ...k }),
+      meta: (k) => [naamVan(data.werktypes, k.standaardWerktypeId) || 'geen standaardtype', k.facturatie === 'kwartaal' && 'per kwartaal', k.btwNummer].filter(Boolean).join(' · '),
+      naarForm: (k) => ({ ...k, facturatie: k.facturatie || 'maand' }),
     },
     werktypes: {
       form: 'fWerktype', lijst: 'lWerktype',
