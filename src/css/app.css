@@ -80,3 +80,14 @@ textarea { font-size: .85rem; }
 .importrij.overgeslagen { opacity: .55; }
 .importkop { font-weight: 600; }
 .importfout { color: var(--fout); font-size: .85rem; }
+
+.balk { flex-wrap: wrap; gap: 4px 14px; }
+.balk a:first-child { margin-left: 0; }
+.lijst li.onbekend { border-left: 4px solid var(--fout); }
+.lijst li.factuur > details { margin-top: 8px; }
+.lijst li form.stappen { background: none; border: 0; padding: 0; }
+.samenvatting { margin: 8px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+.factuurkop strong { min-width: 0; overflow-wrap: anywhere; }
+.maillink { display: inline-block; margin-right: 16px; margin-top: 10px; color: var(--accent); font-weight: 600; }
+#fTelefoon textarea, .lijst li form.stappen textarea { font: inherit; font-size: 17px; }
+label[hidden] { display: none; }

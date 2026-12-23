@@ -105,6 +105,96 @@ const EIGENAAR = principal(['eigenaar']);
     assert.equal(r.jsonBody.length, 1);
     stap('open registratie verwijderen');
 
+    // ---------- tickets ----------
+    const klantMail = { id: 'orange-immo', naam: 'Orange Immo', btwNummer: 'BE0880817012', adres: 'x', standaardWerktypeId: 'onsite-1' };
+    r = await roep('POST', 'klanten', { body: { ...klantMail, mailAdressen: '@Orange-Immo.example; jan@gmail.com' } });
+    assert.equal(r.jsonBody.mailAdressen, 'orange-immo.example, jan@gmail.com');
+    r = await roep('POST', 'klanten', { body: klantMail });
+    assert.equal(r.jsonBody.mailAdressen, 'orange-immo.example, jan@gmail.com');
+    await roep('POST', 'klanten/import', { body: { klanten: imp } });
+    assert.equal((await roep('GET', 'stamdata')).jsonBody.klanten.find((k) => k.id === 'orange-immo').mailAdressen, 'orange-immo.example, jan@gmail.com');
+    r = await roep('POST', 'klanten', { body: { ...klantMail, mailAdressen: 'gmail.com' } });
+    assert.equal(r.status, 400);
+    r = await roep('POST', 'klanten/import', { body: { klanten: [{ naam: 'Orange Beheer', mailAdressen: 'orange-beheer.example' }] } });
+    assert.equal(r.jsonBody.bijgewerkt.length, 1, JSON.stringify(r.jsonBody));
+    stap('maildomeinen per klant: bewaard, behouden bij oude pagina en Billit-import, zelf ook te importeren');
+
+    r = await roep('POST', 'tickets', { body: { klantId: 'orange-immo', onderwerp: 'Printer drukt niet', categorie: 'toestel' } });
+    assert.equal(r.status, 201, JSON.stringify(r.jsonBody));
+    const tel = r.jsonBody;
+    assert.deepEqual([tel.kanaal, tel.status, tel.klantNaam], ['telefoon', 'nieuw', 'Orange Immo']);
+    for (const fout of [{ onderwerp: '' }, { categorie: 'x' }, { klantId: 'nope' }]) {
+      r = await roep('POST', 'tickets', { body: { klantId: 'orange-immo', onderwerp: 'x', categorie: 'overig', ...fout } });
+      assert.equal(r.status, 400);
+    }
+    stap('telefoonticket aanmaken; foute invoer geweigerd');
+
+    const TICKETSLEUTEL = { 'x-ticket-sleutel': 't'.repeat(40) };
+    const mail = (extra) => ({ conversatieId: 'conv-1', afzender: 'Info@orange-immo.example', onderwerp: 'Outlook start niet', samenvatting: 'Outlook blijft hangen.', categorie: 'm365', ontvangen: '2026-12-23T09:00:00Z', mailLink: 'https://outlook.office365.com/owa/?ItemID=1', ...extra });
+    const stuur = (mails, headers = TICKETSLEUTEL) => roep('POST', 'planning/tickets', { body: { mails }, headers });
+    r = await stuur([mail()]);
+    assert.equal(r.status, 403); // TICKET_SLEUTEL niet ingesteld
+    process.env.TICKET_SLEUTEL = 't'.repeat(40); process.env.PLANNING_SLEUTEL = 'p'.repeat(40);
+    for (const h of [{}, EIGENAAR, { 'x-ticket-sleutel': 'p'.repeat(40) }, { 'x-planning-sleutel': 'p'.repeat(40) }]) assert.equal((await stuur([mail()], h)).status, 403);
+    for (const [m, pad] of [['GET', 'tickets'], ['POST', 'tickets'], ['POST', 'tickets/' + tel.id], ['GET', 'planning/tickets'], ['GET', 'stamdata'], ['POST', 'planning/maandrun']]) {
+      assert.equal((await roep(m, pad, { body: {}, headers: TICKETSLEUTEL })).status, 403, m + ' ' + pad);
+    }
+    assert.equal((await roep('GET', 'tickets', { headers: principal([]) })).status, 403);
+    assert.equal((await roep('GET', 'tickets')).jsonBody.length, 1);
+    stap('ticketsleutel: werkt alleen op planning/tickets, andere sleutels en logins daar geweigerd');
+
+    r = await stuur([
+      mail({ ontvangen: '2026-12-23T10:00:00Z', samenvatting: 'Nu ook op de laptop.', mailLink: 'https://outlook.office365.com/owa/?ItemID=2' }),
+      mail(), mail({ conversatieId: 'conv-2', afzender: 'wie@elders.example', onderwerp: '' }),
+      mail({ conversatieId: 'conv-3', mailLink: 'javascript:alert(1)' }), null,
+    ]);
+    assert.equal(r.status, 207, JSON.stringify(r.jsonBody));
+    assert.deepEqual(r.jsonBody.resultaten.map((x) => x.resultaat), ['bijgewerkt', 'nieuw', 'nieuw', 'fout', 'fout']);
+    let lijstT = (await roep('GET', 'tickets')).jsonBody;
+    assert.equal(lijstT.length, 3);
+    let t1 = lijstT.find((t) => t.afzender === 'info@orange-immo.example');
+    assert.deepEqual([t1.klantNaam, t1.onderwerp, t1.kanaal, t1.status, t1.ontvangen, t1.samenvatting, t1.nieuwAntwoord],
+      ['Orange Immo', 'Outlook start niet', 'mail', 'nieuw', '2026-12-23T09:00:00.000Z', 'Nu ook op de laptop.', true]);
+    const t2 = lijstT.find((t) => t.afzender === 'wie@elders.example');
+    assert.deepEqual([t2.klantId, t2.klantNaam, t2.onderwerp], ['', 'onbekend', '(geen onderwerp)']);
+    stap('mails: een ticket per conversatie, onbekende afzender gemarkeerd, foute mail houdt de rest niet tegen');
+
+    r = await stuur([mail(), mail({ ontvangen: '2026-12-23T10:00:00Z' })]);
+    assert.deepEqual(r.jsonBody.resultaten.map((x) => x.resultaat), ['ongewijzigd', 'ongewijzigd']);
+    r = await Promise.all([1, 2, 3].map(() => stuur([mail({ conversatieId: 'conv-4' })])));
+    assert.deepEqual(r.map((x) => x.jsonBody.resultaten[0].resultaat).sort(), ['nieuw', 'ongewijzigd', 'ongewijzigd']);
+    stap('dezelfde mails opnieuw of tegelijk: geen dubbele tickets');
+
+    r = await roep('POST', 'tickets/' + t2.id, { body: { klantId: 'orange-beheer', categorie: 'netwerk' } });
+    assert.deepEqual([r.jsonBody.klantNaam, r.jsonBody.categorie, r.jsonBody.status], ['Orange Beheer', 'netwerk', 'nieuw']);
+    r = await roep('POST', 'tickets/' + t1.id, { body: { status: 'klaar' } });
+    assert.equal(r.jsonBody.nieuwAntwoord, false);
+    assert.ok(!(await roep('GET', 'tickets')).jsonBody.some((t) => t.id === t1.id));
+    assert.deepEqual((await roep('GET', 'tickets', { query: { status: 'klaar' } })).jsonBody.map((t) => t.id), [t1.id]);
+    r = await stuur([mail({ ontvangen: '2026-12-24T08:00:00+01:00', categorie: 'overig' })]);
+    t1 = (await roep('GET', 'tickets')).jsonBody.find((t) => t.id === t1.id);
+    assert.deepEqual([t1.status, t1.nieuwAntwoord, t1.categorie, t1.laatsteBericht], ['bezig', true, 'm365', '2026-12-24T07:00:00.000Z']);
+    assert.equal((await roep('POST', 'tickets/nope', { body: { status: 'klaar' } })).status, 404);
+    assert.equal((await roep('POST', 'tickets/' + t2.id, { body: { status: 'weg' } })).status, 400);
+    stap('ticket wijzigen; een antwoord op een afgerond ticket heropent het');
+
+    const uur = (body) => roep('POST', 'registraties', { body: { klantId: 'orange-immo', werktypeId: 'onsite-1', datum: '2026-10-05', van: '09:00', tot: '09:20', omschrijving: 'Ticketwerk', nietFactureren: true, ...body } });
+    assert.deepEqual((await roep('GET', 'tickets')).jsonBody.find((t) => t.id === tel.id).uren, []); // nooit automatisch
+    const u1 = await uur({ ticketId: tel.id }); const u2 = await uur({ ticketId: tel.id, datum: '2026-10-06' }); const los = await uur({});
+    assert.deepEqual([u1.status, u1.jsonBody.ticketOnderwerp, u2.status, los.jsonBody.ticketId], [201, 'Printer drukt niet', 201, '']);
+    let metUren = (await roep('GET', 'tickets')).jsonBody.find((t) => t.id === tel.id);
+    assert.deepEqual(metUren.uren.map((u) => [u.datum, u.minuten]), [['2026-10-05', 30], ['2026-10-06', 30]]);
+    assert.equal((await uur({ ticketId: 'nope' })).status, 400);
+    assert.match((await uur({ ticketId: t2.id })).jsonBody.fout, /andere klant/);
+    await roep('POST', 'tickets/' + tel.id, { body: { status: 'klaar' } });
+    assert.ok((await roep('GET', 'tickets', { query: { status: 'keuze' } })).jsonBody.some((t) => t.id === tel.id));
+    assert.match((await roep('GET', 'export', { query: { maand: '2026-10' } })).body, /Printer drukt niet\r\n/);
+    for (const x of [u1, u2, los]) assert.equal((await roep('DELETE', 'registraties/2026-10/' + x.jsonBody.id)).status, 204);
+    metUren = (await roep('GET', 'tickets', { query: { status: 'klaar' } })).jsonBody.find((t) => t.id === tel.id);
+    assert.deepEqual(metUren.uren, []);
+    stap('uren aan een ticket koppelen: optioneel, meerdere per ticket, alleen van dezelfde klant');
+    delete process.env.TICKET_SLEUTEL; delete process.env.PLANNING_SLEUTEL;
+
     // ---------- fase 2: facturatie ----------
     const nieuw = (body) => roep('POST', 'registraties', { body: { klantId: 'orange-immo', werktypeId: 'onsite-1', datum: '2026-12-04', ...body } });
     await roep('POST', 'werktypes', { body: { id: 'onsite-1', naam: 'Werkuren onsite 1', tarief: '50', actief: true } });
