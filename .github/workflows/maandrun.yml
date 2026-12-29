@@ -5,6 +5,7 @@ name: Maandrun facturen
 on:
   schedule:
     - cron: '0 18 28-31 * *'   # 18:00 UTC = 19:00 (winter) / 20:00 (zomer) in Brussel
+    - cron: '5 11 31 12 *'     # Eenmalig 31/12/2026 om 12:05 in Brussel (andere jaren: overgeslagen). Mag weg na 31/12/2026.
 
 permissions: {}
 
@@ -16,7 +17,11 @@ jobs:
         env:
           APP_URL: ${{ vars.APP_URL }}
           PLANNING_SLEUTEL: ${{ secrets.PLANNING_SLEUTEL }}
+          SCHEMA: ${{ github.event.schedule }}
         run: |
+          if [ "$SCHEMA" = '5 11 31 12 *' ] && [ "$(date -u +%Y)" != '2026' ]; then
+            echo "Eenmalige middagrun van 31/12/2026: dit jaar overgeslagen."; exit 0
+          fi
           if [ -z "$APP_URL" ] || [ -z "$PLANNING_SLEUTEL" ]; then
             echo "::error::Variabele APP_URL of secret PLANNING_SLEUTEL ontbreekt."; exit 1
           fi
