@@ -210,6 +210,64 @@ async function importeerUren(b) {
   return { status: 200, jsonBody: { rijen: uit, teImporteren: teImporteren.length, metFout: metFout.length, opgeslagen } };
 }
 
+// Een open registratie aanpassen. Het tarief blijft dat van toen, tenzij je een ander werktype kiest.
+// Een andere maand: de registratie verhuist naar die maand (zelfde id).
+async function wijzigRegistratie(maand, id, b) {
+  if (!MAAND.test(maand || '')) throw new Fout(400, 'Ongeldige maand.');
+  let oud;
+  try { oud = await tabel('registraties').getEntity(maand, id); } catch (e) {
+    if (e.statusCode === 404) throw new Fout(404, 'Registratie niet gevonden.');
+    throw e;
+  }
+  if (oud.status !== 'open') throw new Fout(409, 'Alleen open registraties kunnen aangepast worden (status: ' + oud.status + ').');
+  const klant = b.klantId && (await haal('klanten', 'klant', String(b.klantId)));
+  if (!klant) throw new Fout(400, 'Kies een bestaande klant.');
+  const werktype = b.werktypeId && (await haal('werktypes', 'werktype', String(b.werktypeId)));
+  if (!werktype) throw new Fout(400, 'Kies een bestaand werktype.');
+  const zelfdeType = werktype.id === oud.werktypeId;
+  let reg;
+  try {
+    reg = regels.maakRegistratie({
+      klant: klant.id === oud.klantId ? { ...klant, actief: true } : klant,
+      werktype: zelfdeType ? { ...werktype, actief: true } : werktype,
+      invoer: {
+        datum: b.datum, van: b.van, tot: b.tot,
+        omschrijving: tekst(b.omschrijving, 'Omschrijving', 500),
+        nietFactureren: b.nietFactureren === true,
+      },
+    });
+  } catch (e) {
+    if (e instanceof Fout) throw e;
+    throw new Fout(400, e.message);
+  }
+  if (zelfdeType) reg.tariefCent = oud.tariefCent;
+  Object.assign(reg, await tickets.koppelingVoor(b.ticketId, klant.id));
+  const nieuw = { ...reg, billitOrderId: '', factuurId: '', bron: oud.bron || '', gewijzigd: new Date().toISOString() };
+  const nieuweMaand = reg.datum.slice(0, 7);
+  try {
+    if (nieuweMaand === maand) {
+      await tabel('registraties').updateEntity({ partitionKey: maand, rowKey: id, ...nieuw }, 'Replace', { etag: oud.etag });
+    } else {
+      await tabel('registraties').createEntity({ partitionKey: nieuweMaand, rowKey: id, ...nieuw });
+      try { await tabel('registraties').deleteEntity(maand, id, { etag: oud.etag }); } catch (e) {
+        await tabel('registraties').deleteEntity(nieuweMaand, id);
+        throw e;
+      }
+    }
+  } catch (e) {
+    if (e.statusCode === 412) throw new Fout(409, 'De registratie werd intussen gewijzigd of op een factuur gezet. Vernieuw en probeer opnieuw.');
+    throw e;
+  }
+  return { status: 200, jsonBody: { id, maand: nieuweMaand, ...nieuw, bedragCent: regels.bedragCent(reg.afgerondeMinuten, reg.tariefCent) } };
+}
+
+async function registratie(maand, id) {
+  if (!MAAND.test(maand || '')) throw new Fout(400, 'Ongeldige maand.');
+  const r = await haal('registraties', maand, id);
+  if (!r) throw new Fout(404, 'Registratie niet gevonden.');
+  return { status: 200, jsonBody: { ...r, maand } };
+}
+
 async function verwijderRegistratie(maand, id) {
   if (!MAAND.test(maand || '')) throw new Fout(400, 'Ongeldige maand.');
   const reg = await haal('registraties', maand, id);
@@ -635,6 +693,8 @@ async function behandel({ method, pad, query, body, headers, nu }) {
     if (method === 'GET' && pad === 'registraties') return await registraties(query.maand);
     if (method === 'POST' && pad === 'registraties') return await nieuweRegistratie(body || {});
     if (method === 'DELETE' && delen[0] === 'registraties' && delen.length === 3) return await verwijderRegistratie(delen[1], delen[2]);
+    if (method === 'GET' && delen[0] === 'registraties' && delen.length === 3) return await registratie(delen[1], delen[2]);
+    if (method === 'POST' && delen[0] === 'registraties' && delen.length === 3 && delen[1] !== 'import') return await wijzigRegistratie(delen[1], delen[2], body || {});
     if (method === 'GET' && pad === 'tickets') return await tickets.tickets(query);
     if (method === 'POST' && pad === 'tickets') return await tickets.nieuwTelefoonticket(body || {});
     if (method === 'POST' && delen[0] === 'tickets' && delen.length === 2) return await tickets.wijzigTicket(delen[1], body || {});

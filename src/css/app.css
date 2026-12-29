@@ -91,3 +91,11 @@ textarea { font-size: .85rem; }
 .maillink { display: inline-block; margin-right: 16px; margin-top: 10px; color: var(--accent); font-weight: 600; }
 #fTelefoon textarea, .lijst li form.stappen textarea { font: inherit; font-size: 17px; }
 label[hidden] { display: none; }
+
+/* registratie aanpassen */
+.knoppen { display: flex; gap: 6px; align-items: center; flex: none; }
+.knopklein { font-size: .85rem; border: 1px solid var(--rand); color: var(--zacht); border-radius: 8px; padding: 6px 10px; text-decoration: none; }
+.modus { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #fff7e0; border: 1px solid #e6c766;
+  border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: .9rem; }
+.modus button { font: inherit; font-size: .85rem; background: none; border: 1px solid var(--rand); border-radius: 8px; padding: 6px 10px; }
+.modus[hidden] { display: none; }

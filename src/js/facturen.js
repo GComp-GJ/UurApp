@@ -109,7 +109,14 @@
       const t = el('div', datum + ' ' + r.van + '–' + r.tot + ' · ' + Api.duur(r.afgerondeMinuten));
       if (!r.factureerbaar) t.append(el('span', 'gratis', 'gratis'));
       links.append(t, el('div', [r.werktypeNaam, r.omschrijving].filter(Boolean).join(' · '), 'meta'));
-      li.append(links, el('span', STATUS[r.status] || r.status, 'etiket ' + r.status));
+      const rechts = el('div', null, 'knoppen');
+      rechts.append(el('span', STATUS[r.status] || r.status, 'etiket ' + r.status));
+      if (r.status === 'open') {
+        const w = el('a', 'Wijzig', 'knopklein');
+        w.href = '/?wijzig=' + encodeURIComponent(r.maand) + '/' + encodeURIComponent(r.id) + '&terug=facturen';
+        rechts.append(w);
+      }
+      li.append(links, rechts);
       return li;
     }));
     $('klaarzetten').hidden = !k.openFactureerbaar || isAlles();
