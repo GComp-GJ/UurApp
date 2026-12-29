@@ -28,6 +28,8 @@ Een herhaalde aanvraag maakt geen tweede factuur (Idempotency-Key = factuur-ID).
 Beschrijving, Factureerbaar, Gefactureerd, Uurprijs). Je krijgt eerst een controle per regel (klant, werktype, omschrijving,
 dubbels) en kan ontbrekende gegevens aanvullen of regels overslaan. Standaard het tarief van het werktype.
 
+**Aanpassen**: een open registratie pas je aan met **Wijzig** (bij Recent op de invoerpagina, of bij de registraties van een klant op Facturen). Het tarief blijft dat van toen, tenzij je een ander werktype kiest. Klaargezette of gefactureerde uren kunnen niet meer aangepast worden (annuleer eerst de factuur).
+
 **CSV-export** per maand, per kwartaal of alles (puntkomma, opent rechtstreeks in Excel) dient als back-up.
 
 ## Tickets

@@ -105,6 +105,24 @@ const EIGENAAR = principal(['eigenaar']);
     assert.equal(r.jsonBody.length, 1);
     stap('open registratie verwijderen');
 
+    r = await roep('POST', 'registraties', { body: { klantId: 'orange-immo', werktypeId: 'onsite-1', datum: '2026-12-05', van: '09:00', tot: '10:00', omschrijving: 'Eerst' } });
+    const tw = r.jsonBody; assert.equal(tw.tariefCent, 5500);
+    await roep('POST', 'werktypes', { body: { id: 'onsite-1', naam: 'Werkuren onsite 1', tarief: '60', actief: true } });
+    r = await roep('POST', `registraties/2026-12/${tw.id}`, { body: { klantId: 'orange-immo', werktypeId: 'onsite-1', datum: '2026-12-05', van: '09:00', tot: '10:20', omschrijving: 'Aangepast' } });
+    assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+    assert.equal(r.jsonBody.tariefCent, 5500); assert.equal(r.jsonBody.afgerondeMinuten, 90); assert.equal(r.jsonBody.omschrijving, 'Aangepast');
+    r = await roep('GET', `registraties/2026-12/${tw.id}`);
+    assert.equal(r.jsonBody.omschrijving, 'Aangepast'); assert.equal(r.jsonBody.status, 'open');
+    r = await roep('POST', `registraties/2026-12/${tw.id}`, { body: { klantId: 'orange-immo', werktypeId: 'kantoor-remote', datum: '2026-11-30', van: '09:00', tot: '10:00', omschrijving: '', nietFactureren: true } });
+    assert.equal(r.status, 200, JSON.stringify(r.jsonBody));
+    assert.equal(r.jsonBody.maand, '2026-11'); assert.equal(r.jsonBody.tariefCent, 6500); assert.equal(r.jsonBody.factureerbaar, false);
+    assert.equal((await roep('GET', `registraties/2026-12/${tw.id}`)).status, 404);
+    r = await roep('POST', `registraties/2026-11/${tw.id}`, { body: { klantId: 'orange-immo', werktypeId: 'onsite-1', datum: '2026-11-30', van: '10:00', tot: '09:00' } });
+    assert.equal(r.status, 400);
+    assert.equal((await roep('DELETE', `registraties/2026-11/${tw.id}`)).status, 204);
+    await roep('POST', 'werktypes', { body: { id: 'onsite-1', naam: 'Werkuren onsite 1', tarief: '55', actief: true } });
+    stap('open registratie aanpassen: tarief blijft, ander werktype geeft nieuw tarief, andere maand verhuist');
+
     // ---------- tickets ----------
     const klantMail = { id: 'orange-immo', naam: 'Orange Immo', btwNummer: 'BE0880817012', adres: 'x', standaardWerktypeId: 'onsite-1' };
     r = await roep('POST', 'klanten', { body: { ...klantMail, mailAdressen: '@Orange-Immo.example; jan@gmail.com' } });
@@ -235,7 +253,10 @@ const EIGENAAR = principal(['eigenaar']);
 
     r = await roep('DELETE', `registraties/2026-12/${factuur.registraties[0].id}`);
     assert.equal(r.status, 409);
-    stap('klaargezette registratie kan niet gewist worden');
+    const kz = factuur.registraties[0];
+    r = await roep('POST', `registraties/2026-12/${kz.id}`, { body: { klantId: kz.klantId, werktypeId: kz.werktypeId, datum: kz.datum, van: kz.van, tot: kz.tot, omschrijving: 'x' } });
+    assert.equal(r.status, 409);
+    stap('klaargezette registratie kan niet gewist of aangepast worden');
 
     r = await roep('GET', `facturen/2026-12/${factuur.id}/pdf`);
     assert.equal(r.status, 200); assert.equal(r.headers['content-type'], 'application/pdf');
