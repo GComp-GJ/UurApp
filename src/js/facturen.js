@@ -110,11 +110,17 @@
       if (!r.factureerbaar) t.append(el('span', 'gratis', 'gratis'));
       links.append(t, el('div', [r.werktypeNaam, r.omschrijving].filter(Boolean).join(' · '), 'meta'));
       const rechts = el('div', null, 'knoppen');
-      rechts.append(el('span', STATUS[r.status] || r.status, 'etiket ' + r.status));
       if (r.status === 'open') {
         const w = el('a', 'Wijzig', 'knopklein');
         w.href = '/?wijzig=' + encodeURIComponent(r.maand) + '/' + encodeURIComponent(r.id) + '&terug=facturen';
-        rechts.append(w);
+        const wis = knop('Wis', async () => {
+          if (!confirm('Registratie wissen?\n' + new Date(r.datum + 'T00:00').toLocaleDateString('nl-BE') + ' ' + r.van + '–' + r.tot)) return;
+          try { await Api.del('registraties/' + r.maand + '/' + r.id); await laad(); Api.toonOk(melding, 'Gewist.'); }
+          catch (e) { Api.toonFout(melding, e); }
+        });
+        rechts.append(w, wis);
+      } else {
+        rechts.append(el('span', STATUS[r.status] || r.status, 'etiket ' + r.status));
       }
       li.append(links, rechts);
       return li;
