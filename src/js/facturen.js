@@ -148,11 +148,45 @@
     }));
   }
 
+  // Als geïnstalleerde app (iPhone/iPad, Windows) is er geen terugknop: de pdf opent dan in een venster
+  // binnen de pagina, met Sluiten en Delen/opslaan. In een gewone browser: nieuw tabblad.
+  const alsApp = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   function pdfLink(f) {
     const a = el('a', 'Pdf-bijlage', 'knop tweede link');
     a.href = '/api/facturen/' + f.maand + '/' + f.id + '/pdf';
     a.target = '_blank'; a.rel = 'noopener';
+    a.addEventListener('click', (ev) => {
+      if (!alsApp()) return;
+      ev.preventDefault();
+      toonPdf(a.href, f).catch((e) => Api.toonFout(melding, e));
+    });
     return a;
+  }
+
+  async function toonPdf(url, f) {
+    const res = await fetch(url, { credentials: 'same-origin', redirect: 'manual' });
+    if (!res.ok) throw new Error(res.type === 'opaqueredirect' ? 'Je sessie is verlopen. Herlaad de pagina.' : 'Pdf kon niet geladen worden (' + res.status + ').');
+    const blob = await res.blob();
+    const naam = ((/filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '') || [])[1]) || 'Bijlage.pdf';
+    const blobUrl = URL.createObjectURL(blob);
+    const venster = el('div', null, 'pdfvenster');
+    const balk = el('div', null, 'pdfbalk');
+    const sluit = knop('Sluiten', () => { venster.remove(); URL.revokeObjectURL(blobUrl); document.body.classList.remove('geenscroll'); });
+    sluit.className = 'knop';
+    balk.append(el('span', f.klantNaam), sluit);
+    const bestand = new File([blob], naam, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [bestand] })) {
+      const deel = knop('Delen / opslaan', () => navigator.share({ files: [bestand], title: naam }).catch(() => {}));
+      deel.className = 'knop tweede';
+      balk.insertBefore(deel, sluit);
+    } else {
+      const dl = el('a', 'Opslaan', 'knop tweede link'); dl.href = blobUrl; dl.download = naam;
+      balk.insertBefore(dl, sluit);
+    }
+    const frame = el('iframe'); frame.src = blobUrl; frame.title = naam;
+    venster.append(balk, frame);
+    document.body.append(venster);
+    document.body.classList.add('geenscroll');
   }
 
   function inBillit(f) {
