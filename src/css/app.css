@@ -99,3 +99,12 @@ label[hidden] { display: none; }
   border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: .9rem; }
 .modus button { font: inherit; font-size: .85rem; background: none; border: 1px solid var(--rand); border-radius: 8px; padding: 6px 10px; }
 .modus[hidden] { display: none; }
+
+/* pdf binnen de app (geïnstalleerde app heeft geen terugknop) */
+.pdfvenster { position: fixed; inset: 0; z-index: 50; background: #fff; display: flex; flex-direction: column;
+  padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+.pdfbalk { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--rand); }
+.pdfbalk span { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdfbalk .knop { width: auto; margin: 0; padding: 8px 14px; }
+.pdfvenster iframe { flex: 1; border: 0; width: 100%; }
+body.geenscroll { overflow: hidden; }
